@@ -667,6 +667,10 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let k = CGFloat(self.opts.dpi) / 160
             let w = UInt16(max(200, (s.width * k / 8).rounded() * 8))
             let h = UInt16(max(200, (s.height * k / 8).rounded() * 8))
+            // The display's new size, for what's measured in display pixels (the title-bar
+            // cutout when picking the bar's colour, drop points).
+            self.opts.displayWidth = Int(w)
+            self.opts.displayHeight = Int(h)
             self.sendControl(Control.resizeDisplay(w: w, h: h))
         }
         resizeWork = work
