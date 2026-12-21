@@ -7,7 +7,7 @@ import android.media.MediaCodec;
 import java.nio.ByteBuffer;
 
 /**
- * PhoneWindows/Portoid: apps' audio by playback capture (full level, unaffected by the phone's
+ * Portoid: apps' audio by playback capture (full level, unaffected by the phone's
  * volume), falling back to the remote submix ("output", which arrives about 34 dB quieter) where
  * playback capture isn't available.
  */

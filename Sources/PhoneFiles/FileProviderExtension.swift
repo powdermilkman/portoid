@@ -7,13 +7,13 @@ import UniformTypeIdentifiers
 /// phone through the Mac's adb server on 127.0.0.1:5037. Item identifiers are paths on the
 /// phone; the root is /storage/emulated/0 (what /sdcard points to).
 enum Shared {
-    static let group = Bundle.main.object(forInfoDictionaryKey: "PortoidAppGroup") as? String ?? ""   // <Team ID>.me.tinius.phonewindows, set by build.sh
+    static let group = Bundle.main.object(forInfoDictionaryKey: "PortoidAppGroup") as? String ?? ""   // <Team ID>.me.tinius.portoid, set by build.sh
     static let root = "/storage/emulated/0"
     static var defaults: UserDefaults { UserDefaults(suiteName: group) ?? .standard }
 
     /// Debug log in the shared container (the extension is sandboxed):
-    /// ~/Library/Group Containers/<Team ID>.me.tinius.phonewindows/finder-extension.log
-    static let logger = Logger(subsystem: "me.tinius.phonewindows.files", category: "finder")
+    /// ~/Library/Group Containers/<Team ID>.me.tinius.portoid/finder-extension.log
+    static let logger = Logger(subsystem: "me.tinius.portoid.files", category: "finder")
     static func log(_ s: String) {
         logger.notice("\(s, privacy: .public)")
         guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return }

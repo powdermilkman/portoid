@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>me.tinius.phonewindows.place.files</string>
+  <key>CFBundleIdentifier</key><string>me.tinius.portoid.place.files</string>
   <key>CFBundleExecutable</key><string>PhoneFiles</string>
-  <key>PortoidAppGroup</key><string>TEAM_ID.me.tinius.phonewindows</string>
+  <key>PortoidAppGroup</key><string>TEAM_ID.me.tinius.portoid</string>
   <key>CFBundleName</key><string>PhoneFiles</string>
   <key>CFBundleDisplayName</key><string>Phone Files</string>
   <key>CFBundleIconFile</key><string>Portoid</string>
@@ -22,7 +22,7 @@
   <dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.fileprovider-nonui</string>
     <key>NSExtensionPrincipalClass</key><string>FileProviderExtension</string>
-    <key>NSExtensionFileProviderDocumentGroup</key><string>TEAM_ID.me.tinius.phonewindows</string>
+    <key>NSExtensionFileProviderDocumentGroup</key><string>TEAM_ID.me.tinius.portoid</string>
     <key>NSExtensionFileProviderSupportsEnumeration</key><true/>
   </dict>
 </dict></plist>

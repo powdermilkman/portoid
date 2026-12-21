@@ -14,7 +14,7 @@ import Foundation
 // When stdin closes (Portoid quit or crashed) it removes its locations and exits, so the phone
 // never stays in Finder without Portoid.
 
-let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/PhoneWindows/finder.log")
+let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Portoid/finder.log")
 func log(_ s: String) {
     let line = "\(Date()) [helper] \(s)\n"
     try? FileManager.default.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)

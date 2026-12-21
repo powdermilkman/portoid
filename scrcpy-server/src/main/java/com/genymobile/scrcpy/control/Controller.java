@@ -332,7 +332,7 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
 
         int type = msg.getType();
 
-        // PhoneWindows: touches and scrolls stamped with the Mac's event time are replayed at
+        // Portoid: touches and scrolls stamped with the Mac's event time are replayed at
         // their original spacing (Wi-Fi delivers them in clumps), with matching event times.
         if (msg.getTimestampUs() >= 0 && !camera && supportsInputEvents
                 && (type == ControlMessage.TYPE_INJECT_TOUCH_EVENT || type == ControlMessage.TYPE_INJECT_SCROLL_EVENT)) {
@@ -476,7 +476,7 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
     }
 
     private int injectText(String text) {
-        // PhoneWindows/Portoid: ASCII as scrcpy types it. Other characters only when Android's key
+        // Portoid: ASCII as scrcpy types it. Other characters only when Android's key
         // map has a key for them as they are; scrcpy's dead-key compositions (´ then e for é)
         // could scramble a text field, so characters without a key are skipped.
         int successCount = 0;

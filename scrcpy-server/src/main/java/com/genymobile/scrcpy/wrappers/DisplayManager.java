@@ -184,7 +184,7 @@ public final class DisplayManager {
     }
 
     /**
-     * PhoneWindows: like createNewVirtualDisplay, plus a cutout across the top of the display (the Mac window's
+     * Portoid: like createNewVirtualDisplay, plus a cutout across the top of the display (the Mac window's
      * title bar), which apps keep their content out of as they do with a camera notch.
      */
     public VirtualDisplay createNewVirtualDisplayWithTopCutout(String name, int width, int height, int dpi, Surface surface, int flags,

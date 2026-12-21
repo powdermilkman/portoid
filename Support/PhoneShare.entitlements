@@ -3,5 +3,5 @@
 <plist version="1.0"><dict>
   <key>com.apple.security.app-sandbox</key><true/>
   <key>com.apple.security.application-groups</key>
-  <array><string>TEAM_ID.me.tinius.phonewindows</string></array>
+  <array><string>TEAM_ID.me.tinius.portoid</string></array>
 </dict></plist>

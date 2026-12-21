@@ -67,7 +67,7 @@ public class Options {
 
     private NewDisplay newDisplay;
     private boolean vdDestroyContent = true;
-    private int topInset; // PhoneWindows: height (px) of a cutout across the top, kept clear by apps
+    private int topInset; // Portoid: height (px) of a cutout across the top, kept clear by apps
     private boolean vdSystemDecorations = true;
     private String vdName = "scrcpy";
     private boolean flexDisplay;

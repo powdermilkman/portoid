@@ -3,7 +3,7 @@
 <!-- Portoid's Finder helper (holds the Finder extension). No display name on purpose: Finder labels
      the sidebar entry with this app's file name, which Portoid sets to the phone's name. -->
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>me.tinius.phonewindows.place</string>
+  <key>CFBundleIdentifier</key><string>me.tinius.portoid.place</string>
   <key>CFBundleExecutable</key><string>PortoidPlace</string>
   <key>CFBundleName</key><string>PortoidPlace</string>
   <key>CFBundlePackageType</key><string>APPL</string>

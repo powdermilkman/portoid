@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// which sends them and deletes the folder. See SendToPhone.sendOutbox in the app.
 @objc(ShareViewController)
 final class ShareViewController: NSViewController {
-    static let group = Bundle.main.object(forInfoDictionaryKey: "PortoidAppGroup") as? String ?? ""   // <Team ID>.me.tinius.phonewindows, set by build.sh
+    static let group = Bundle.main.object(forInfoDictionaryKey: "PortoidAppGroup") as? String ?? ""   // <Team ID>.me.tinius.portoid, set by build.sh
     private var started = false
 
     /// Nothing to show: the request is handled as soon as it arrives.

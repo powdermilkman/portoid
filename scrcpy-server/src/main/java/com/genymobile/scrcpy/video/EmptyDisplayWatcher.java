@@ -9,7 +9,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 /**
- * PhoneWindows/Portoid: tells the Mac when the app has left its virtual display (Back from its
+ * Portoid: tells the Mac when the app has left its virtual display (Back from its
  * first screen, finished, crashed), so the window can close like a Mac app's.
  * Logs "Display empty" once; the Mac viewer watches the server's output for it.
  */
@@ -32,7 +32,7 @@ public final class EmptyDisplayWatcher {
             "android", "com.android.intentresolver", "com.android.systemui",
             "com.android.permissioncontroller", "com.google.android.permissioncontroller",
             "com.android.packageinstaller", "com.google.android.packageinstaller",
-            "me.tinius.phonewindows.companion"));   // Portoid's own drop screens, over the window's app
+            "me.tinius.portoid.companion"));   // Portoid's own drop screens, over the window's app
 
     private static String packageOf(Object taskInfo) {
         try {

@@ -7,7 +7,7 @@ import Foundation
 extension FileProviderExtension: NSFileProviderThumbnailing {
     static let thumbable: Set<String> = ["jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp", "dng",
                                          "mp4", "mov", "mkv", "webm", "3gp"]
-    static let remoteJar = "/data/local/tmp/phonewindows-icons.jar"
+    static let remoteJar = "/data/local/tmp/portoid-icons.jar"
 
     func fetchThumbnails(for itemIdentifiers: [NSFileProviderItemIdentifier], requestedSize size: CGSize,
                          perThumbnailCompletionHandler: @escaping (NSFileProviderItemIdentifier, Data?, Error?) -> Void,
@@ -37,7 +37,7 @@ extension FileProviderExtension: NSFileProviderThumbnailing {
                     .write(to: list, atomically: true, encoding: .utf8)
                 try ADB.sync(serial).sendFile(list, to: dir + ".list")
                 try? FileManager.default.removeItem(at: list)
-                let out = try ADB.shell(serial, "CLASSPATH=\(Self.remoteJar) app_process / me.tinius.phonewindows.Thumbs \(dir) \(px) < \(dir).list 2>/dev/null")
+                let out = try ADB.shell(serial, "CLASSPATH=\(Self.remoteJar) app_process / me.tinius.portoid.Thumbs \(dir) \(px) < \(dir).list 2>/dev/null")
                 let ok = Set(out.split(separator: "\n").compactMap { $0.hasPrefix("ok ") ? Int($0.dropFirst(3)) : nil })
                 let sync = try ADB.sync(serial)
                 for (i, id, _) in wanted {

@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "PhoneWindows",
+    name: "Portoid",
     platforms: [.macOS(.v14)],
     targets: [
         .executableTarget(
-            name: "PhoneWindows",
-            path: "Sources/PhoneWindows",
+            name: "Portoid",
+            path: "Sources/Portoid",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // File Provider extension (Finder sidebar). Built as an executable whose entry point
@@ -35,8 +35,8 @@ let package = Package(
             linkerSettings: [.linkedFramework("FileProvider")]
         ),
         .executableTarget(
-            name: "PhoneWindowsViewer",
-            path: "Sources/PhoneWindowsViewer",
+            name: "PortoidViewer",
+            path: "Sources/PortoidViewer",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

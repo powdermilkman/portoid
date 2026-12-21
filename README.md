@@ -5,7 +5,7 @@
 Android apps from your phone, each in its own Mac window. A menu bar app for macOS 14+,
 built and tested with a Pixel 10 Pro Fold (GrapheneOS, Android 17) on Wireless debugging.
 (Porthole + Android: a round window into your phone.) The project and bundle ID still use
-the first name, PhoneWindows.
+the first name, Portoid.
 
 <p align="center">
   <img src="docs/menu.png" width="420" alt="The menu bar menu: phone status, CPU, memory, storage and power, search, open windows">
@@ -35,14 +35,14 @@ It signs with the first Developer ID Application or Apple Development identity i
 keychain (a free Apple developer account is enough); set `SIGN_IDENTITY` to pick another.
 The app group used by the Finder sidebar and the Share menu is made from that certificate's
 Team ID; set `TEAM_ID` if it can't be read. To use your own bundle IDs, change
-`me.tinius.phonewindows` throughout.
+`me.tinius.portoid` throughout.
 
 The app icon is drawn by `Support/make-icon.swift`; `FULLBLEED=1 swift Support/make-icon.swift Support/Portoid.icon/Assets/phone.png 1024 FG` makes the layer in `Support/Portoid.icon` (Icon Composer format: silver background in light mode, graphite in dark).
 
 Test builds (`PORTOID_TESTS=1 ./build.sh`) add self-tests and `PW_*` environment switches:
 `Portoid.app/Contents/MacOS/Portoid --self-test [package]` connects, lists apps, opens one
 window for 8 s and closes it; `--self-test --launcher-test` renders the menu to
-`$TMPDIR/phonewindows-launcher.png`. Ordinary builds ignore them.
+`$TMPDIR/portoid-launcher.png`. Ordinary builds ignore them.
 
 ## What it does
 
@@ -89,8 +89,8 @@ window for 8 s and closes it; `--self-test --launcher-test` renders the menu to
 
 ## How it's built
 
-- `Sources/PhoneWindows`: the launcher (SwiftUI in an NSPopover).
-- `Sources/PhoneWindowsViewer`: the app windows. A Swift client for scrcpy's server
+- `Sources/Portoid`: the launcher (SwiftUI in an NSPopover).
+- `Sources/PortoidViewer`: the app windows. A Swift client for scrcpy's server
   protocol: VideoToolbox decoding into IOSurface buffers, drawn with Metal; a jitter buffer
   paces frames to the display; input is stamped with macOS event times. Also runs as the
   background clipboard bridge (`--clipboard`).
@@ -120,7 +120,7 @@ the Mac wakes.
 
 ## Logs
 
-`~/Library/Logs/PhoneWindows/`: one log per app window (`<package>.log`), plus
+`~/Library/Logs/Portoid/`: one log per app window (`<package>.log`), plus
 `connection.log`, `notifications.log`, `clipboard.log`, `finder.log` and others. They record
 what happened, not message text or names, and are trimmed when they pass 2 MB.
 

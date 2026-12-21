@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds companion.apk (no Gradle): javac → d8 → aapt2 link → zipalign → apksigner.
-# The signing key lives outside the repo: ~/Library/Application Support/PhoneWindows/companion.keystore
+# The signing key lives outside the repo: ~/Library/Application Support/Portoid/companion.keystore
 # (made on first build; updates must be signed with the same key).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -20,12 +20,12 @@ javac -nowarn --release 17 -cp "$ANDROID_JAR" -d "$W/classes" $(find src "$W/gen
 (cd "$W" && zip -q base.apk classes.dex)
 "$BT/zipalign" -f 4 "$W/base.apk" "$W/aligned.apk"
 
-KS="$HOME/Library/Application Support/PhoneWindows/companion.keystore"
+KS="$HOME/Library/Application Support/Portoid/companion.keystore"
 if [[ ! -f "$KS" ]]; then
   mkdir -p "$(dirname "$KS")"
-  keytool -genkeypair -keystore "$KS" -storepass phonewindows -keypass phonewindows -alias companion \
-    -keyalg RSA -keysize 3072 -validity 36500 -dname "CN=PhoneWindows companion" >/dev/null 2>&1
+  keytool -genkeypair -keystore "$KS" -storepass portoid -keypass portoid -alias companion \
+    -keyalg RSA -keysize 3072 -validity 36500 -dname "CN=Portoid companion" >/dev/null 2>&1
 fi
 mkdir -p "$(dirname "$OUT")"
-"$BT/apksigner" sign --v4-signing-enabled false --ks "$KS" --ks-pass pass:phonewindows --key-pass pass:phonewindows --out "$OUT" "$W/aligned.apk"
+"$BT/apksigner" sign --v4-signing-enabled false --ks "$KS" --ks-pass pass:portoid --key-pass pass:portoid --out "$OUT" "$W/aligned.apk"
 echo "Built $OUT"

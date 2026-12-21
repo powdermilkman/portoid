@@ -30,7 +30,7 @@ public final class ControlMessage {
     public static final int TYPE_CAMERA_ZOOM_OUT = 20;
     public static final int TYPE_RESIZE_DISPLAY = 21;
     public static final int TYPE_SCAN_FILE = 22;
-    // PhoneWindows: u64 Mac event time (µs), then any message, which is then injected paced (see InputPacer).
+    // Portoid: u64 Mac event time (µs), then any message, which is then injected paced (see InputPacer).
     public static final int TYPE_TIMED = 100;
 
     public static final long SEQUENCE_INVALID = 0;
@@ -289,7 +289,7 @@ public final class ControlMessage {
         return height;
     }
 
-    // PhoneWindows: Mac event time in µs, or -1.
+    // Portoid: Mac event time in µs, or -1.
     private long timestampUs = -1;
 
     public long getTimestampUs() {

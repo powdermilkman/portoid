@@ -9,7 +9,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * PhoneWindows: jitter buffer for input. Each touch or scroll carries the Mac's event time;
+ * Portoid: jitter buffer for input. Each touch or scroll carries the Mac's event time;
  * Wi-Fi delivers them in clumps, which made scrolling stop-start. Each is injected at
  * (Mac time + playout delay), on the phone's clock, with that as its event time, so apps see
  * the original even spacing (and fling velocities come out right).
@@ -26,7 +26,7 @@ final class InputPacer {
 
     private final Sink sink;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "phonewindows-input");
+        Thread t = new Thread(r, "portoid-input");
         t.setDaemon(true);
         return t;
     });

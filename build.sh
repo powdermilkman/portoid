@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 # The build system has been seen skipping the relink of a changed executable, leaving a stale
 # binary: remove the products first so each one is linked fresh (cheap).
-for product in PhoneWindows PhoneWindowsViewer PhoneFiles PortoidPlace PhoneShare; do
+for product in Portoid PortoidViewer PhoneFiles PortoidPlace PhoneShare; do
   rm -f ".build/out/Products/Release/$product" ".build/release/$product"
 done
 TEST_FLAGS=()
@@ -20,26 +20,26 @@ SDK=/opt/homebrew/share/android-commandlinetools
 ANDROID_JAR=$(ls -d "$SDK"/platforms/android-*/android.jar | sort -V | tail -1)
 HB=build/helper
 rm -rf "$HB" && mkdir -p "$HB/classes" "$HB/dex"
-javac -nowarn --release 17 -cp "$ANDROID_JAR" -d "$HB/classes" helper/src/me/tinius/phonewindows/*.java
+javac -nowarn --release 17 -cp "$ANDROID_JAR" -d "$HB/classes" helper/src/me/tinius/portoid/*.java
 d8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$HB/dex" $(find "$HB/classes" -name '*.class')
 (cd "$HB/dex" && zip -q ../icon-helper.jar classes.dex)
 cp "$HB/icon-helper.jar" "$APP/Contents/Resources/icon-helper.jar"
-cp .build/release/PhoneWindows "$APP/Contents/MacOS/Portoid"
-cp .build/release/PhoneWindowsViewer "$APP/Contents/MacOS/PhoneWindowsViewer"
+cp .build/release/Portoid "$APP/Contents/MacOS/Portoid"
+cp .build/release/PortoidViewer "$APP/Contents/MacOS/PortoidViewer"
 
 # App Intents metadata for Spotlight (PhoneAppIntents.swift). Xcode makes this during a build;
 # SwiftPM doesn't, so: compile that one file for its constant values, then run the processor.
 AI="$(mktemp -d)"
 MACSDK="$(xcrun --sdk macosx --show-sdk-path)"
 printf '%s' '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutProviding","AppShortcutsProvider","AnyResolverProviding","AppIntentsPackage","DynamicOptionsProvider","_IntentValueRepresentable","_AssistantIntentsProvider","_GenerativeFunctionExtractable","IndexedEntity","OpenIntent","EntityStringQuery","EnumerableEntityQuery","EntityPropertyQuery"]' > "$AI/protocols.json"
-xcrun swiftc -c -wmo -sdk "$MACSDK" -target arm64-apple-macos14.0 -module-name PhoneWindows -o "$AI/intents.o" \
+xcrun swiftc -c -wmo -sdk "$MACSDK" -target arm64-apple-macos14.0 -module-name Portoid -o "$AI/intents.o" \
   -emit-const-values-path "$AI/intents.swiftconstvalues" \
-  -Xfrontend -const-gather-protocols-file -Xfrontend "$AI/protocols.json" Sources/PhoneWindows/PhoneAppIntents.swift
-echo "$PWD/Sources/PhoneWindows/PhoneAppIntents.swift" > "$AI/sources.txt"
+  -Xfrontend -const-gather-protocols-file -Xfrontend "$AI/protocols.json" Sources/Portoid/PhoneAppIntents.swift
+echo "$PWD/Sources/Portoid/PhoneAppIntents.swift" > "$AI/sources.txt"
 echo "$AI/intents.swiftconstvalues" > "$AI/consts.txt"
 xcrun appintentsmetadataprocessor --output "$AI/out" \
   --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")" \
-  --module-name PhoneWindows --sdk-root "$MACSDK" \
+  --module-name Portoid --sdk-root "$MACSDK" \
   --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" \
   --platform-family macOS --deployment-target 14.0 --target-triple arm64-apple-macos14.0 \
   --source-file-list "$AI/sources.txt" --swift-const-vals-list "$AI/consts.txt" --binary-file "$AI/intents.o" >/dev/null 2>&1
@@ -49,7 +49,7 @@ rm -rf "$AI"
 
 # scrcpy's server (runs on the phone; the Swift viewer speaks its protocol). The client
 # must announce the server's exact version, so record it beside the jar.
-# Phone-side server: scrcpy 5.1's, from scrcpy-server/ (Apache 2.0) with PhoneWindows'
+# Phone-side server: scrcpy 5.1's, from scrcpy-server/ (Apache 2.0) with Portoid'
 # input pacing added (control/InputPacer.java). Built without Gradle.
 SRV_BUILD=$(mktemp -d)
 ANDROID_HOME="$SDK" ANDROID_PLATFORM=$(basename "$(dirname "$ANDROID_JAR")" | sed 's/android-//') \
@@ -69,8 +69,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>me.tinius.phonewindows</string>
-  <key>PortoidAppGroup</key><string>TEAM_ID.me.tinius.phonewindows</string>
+  <key>CFBundleIdentifier</key><string>me.tinius.portoid</string>
+  <key>PortoidAppGroup</key><string>TEAM_ID.me.tinius.portoid</string>
   <key>CFBundleName</key><string>Portoid</string>
   <key>CFBundleDisplayName</key><string>Portoid</string>
   <key>CFBundleIconFile</key><string>Portoid</string>
@@ -158,7 +158,7 @@ cp "$APP/Contents/Resources/icon-helper.jar" "$APPEX/Contents/Resources/icon-hel
 cp "$APP/Contents/Resources/Portoid.icns" "$APP/Contents/Resources/Assets.car" "$APPEX/Contents/Resources/"
 cp "$APP/Contents/Resources/Portoid.icns" "$APP/Contents/Resources/Assets.car" "$PLACE/Contents/Resources/"
 codesign --force --options runtime --entitlements "$ENT/PhoneFiles.entitlements" --sign "$IDENTITY" "$APPEX"
-codesign --force --options runtime --entitlements "$ENT/PhoneWindows.entitlements" --sign "$IDENTITY" "$PLACE"
+codesign --force --options runtime --entitlements "$ENT/Portoid.entitlements" --sign "$IDENTITY" "$PLACE"
 
 # Share menu: "Send to Phone". Sandboxed like every extension, so it can't run adb: it leaves
 # what was shared in the app group's Outbox folder and opens portoid://send/<id> (see
@@ -170,16 +170,16 @@ sed "s/BUILD_NUMBER/$(date +%Y%m%d%H%M%S)/; s/TEAM_ID/$TEAM_ID/g" Support/PhoneS
 cp "$APP/Contents/Resources/Portoid.icns" "$APP/Contents/Resources/Assets.car" "$SHARE/Contents/Resources/"
 codesign --force --options runtime --entitlements "$ENT/PhoneShare.entitlements" --sign "$IDENTITY" "$SHARE"
 
-codesign --force --options runtime --entitlements "$ENT/Viewer.entitlements" --sign "$IDENTITY" "$APP/Contents/MacOS/PhoneWindowsViewer"
-codesign --force --options runtime --entitlements "$ENT/PhoneWindows.entitlements" --sign "$IDENTITY" "$APP"
+codesign --force --options runtime --entitlements "$ENT/Viewer.entitlements" --sign "$IDENTITY" "$APP/Contents/MacOS/PortoidViewer"
+codesign --force --options runtime --entitlements "$ENT/Portoid.entitlements" --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP, signed by: $(codesign -dvv "$APP" 2>&1 | grep -m1 '^Authority=' | cut -d= -f2)"
 
 if [[ "${1:-}" == "--install" ]]; then
   # /Applications, not ~/Applications: on macOS 27 the menu bar (with an organiser such as
   # Thaw running) doesn't place icons of apps that run from outside /Applications.
-  # Older copies (PhoneWindows, Mullion, or Portoid in ~/Applications) are removed.
-  rm -rf ~/Applications/PhoneWindows.app ~/Applications/Mullion.app ~/Applications/Portoid.app
+  # Older copies in ~/Applications are removed.
+  rm -rf ~/Applications/Portoid.app
   rm -rf /Applications/Portoid.app
   cp -R "$APP" /Applications/
   echo "Installed /Applications/Portoid.app"

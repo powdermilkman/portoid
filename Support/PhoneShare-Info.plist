@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>me.tinius.phonewindows.share</string>
+  <key>CFBundleIdentifier</key><string>me.tinius.portoid.share</string>
   <key>CFBundleExecutable</key><string>PhoneShare</string>
-  <key>PortoidAppGroup</key><string>TEAM_ID.me.tinius.phonewindows</string>
+  <key>PortoidAppGroup</key><string>TEAM_ID.me.tinius.portoid</string>
   <key>CFBundleName</key><string>PhoneShare</string>
   <!-- The Share menu's entry. It can't name the phone, so it's the same for every phone. -->
   <key>CFBundleDisplayName</key><string>Send to Phone</string>

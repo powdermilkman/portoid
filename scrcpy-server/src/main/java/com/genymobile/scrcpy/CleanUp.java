@@ -172,7 +172,7 @@ public final class CleanUp {
     }
 
     public static void unlinkSelf() {
-        // PhoneWindows/Portoid names the server by its content hash and reuses it while unchanged.
+        // Portoid names the server by its content hash and reuses it while unchanged.
         if (Server.SERVER_PATH.contains("/portoid-server-")) {
             return;
         }
