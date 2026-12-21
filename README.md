@@ -8,9 +8,18 @@ built and tested with a Pixel 10 Pro Fold (GrapheneOS, Android 17) on Wireless d
 the first name, PhoneWindows.
 
 <p align="center">
-  <img src="docs/menu.png" width="380" alt="The menu bar menu: phone status, CPU, memory, storage and power, search, open windows">
-  <img src="docs/calculator.png" width="220" alt="The phone's Calculator in its own Mac window">
-  <img src="docs/clock.png" width="220" alt="The phone's Clock in its own Mac window">
+  <img src="docs/menu.png" width="420" alt="The menu bar menu: phone status, CPU, memory, storage and power, search, open windows">
+</p>
+
+Each app gets its own window. With Settings → "Resize the phone’s display with the window"
+on, the app's screen on the phone follows the window's size, so apps lay themselves out for it.
+
+<p align="center">
+  <img src="docs/calculator.png" width="200" alt="Calculator in a tall window">
+  <img src="docs/clock.png" width="330" alt="Clock in a square window">
+</p>
+<p align="center">
+  <img src="docs/calculator-wide.png" width="560" alt="The same Calculator in a wide window, switched to its landscape layout">
 </p>
 
 Needs `brew install android-platform-tools` (and `scrcpy`, only for the optional scrcpy
