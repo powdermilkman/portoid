@@ -4,8 +4,6 @@
 
 Android apps from your phone, each in its own Mac window. A menu bar app for macOS 14+,
 built and tested with a Pixel 10 Pro Fold (GrapheneOS, Android 17) on Wireless debugging.
-(Porthole + Android: a round window into your phone.) The project and bundle ID still use
-the first name, Portoid.
 
 <p align="center">
   <img src="docs/menu.png" width="420" alt="The menu bar menu: phone status, CPU, memory, storage and power, search, open windows">
