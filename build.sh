@@ -116,7 +116,8 @@ PLIST
 # A new build number each build, so macOS refreshes what it caches about the app (its icon too).
 sed -i '' "s/BUILD_NUMBER/$(date +%Y%m%d%H%M)/; s/APP_VERSION/${PORTOID_VERSION:-0.1}/" "$APP/Contents/Info.plist"
 # Sign with the developer certificate in the keychain: Developer ID Application if
-# present, else Apple Development. Override with SIGN_IDENTITY=<name or hash>.
+# present, else Apple Development. Override with SIGN_IDENTITY=<name or hash>, or
+# SIGN_IDENTITY=- for an unsigned (ad-hoc) build, as the GitHub releases are.
 IDENTITY="${SIGN_IDENTITY:-}"
 if [[ -z "$IDENTITY" ]]; then
   IDS=$(security find-identity -v -p codesigning)
@@ -128,6 +129,8 @@ if [[ -z "$IDENTITY" ]]; then
 fi
 # The app group (Finder sidebar, Share menu) starts with the signing team's ID: the
 # certificate's OU. Override with TEAM_ID=<id>.
+# An ad-hoc build has no team: its app group uses a fixed stand-in.
+[[ "$IDENTITY" == "-" && -z "${TEAM_ID:-}" ]] && TEAM_ID=UNSIGNED00
 if [[ -z "${TEAM_ID:-}" ]]; then
   CERT_NAME=$(security find-identity -v -p codesigning | grep "$IDENTITY" | head -1 | sed 's/.*"\(.*\)".*/\1/')
   TEAM_ID=$(security find-certificate -c "$CERT_NAME" -p | openssl x509 -noout -subject -nameopt multiline \
@@ -174,7 +177,8 @@ codesign --force --options runtime --entitlements "$ENT/PhoneShare.entitlements"
 codesign --force --options runtime --entitlements "$ENT/Viewer.entitlements" --sign "$IDENTITY" "$APP/Contents/MacOS/PortoidViewer"
 codesign --force --options runtime --entitlements "$ENT/Portoid.entitlements" --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"
-echo "Built $APP, signed by: $(codesign -dvv "$APP" 2>&1 | grep -m1 '^Authority=' | cut -d= -f2)"
+if [[ "$IDENTITY" == "-" ]]; then echo "Built $APP (unsigned)"
+else echo "Built $APP, signed by: $(codesign -dvv "$APP" 2>&1 | grep -m1 '^Authority=' | cut -d= -f2)"; fi
 
 if [[ "${1:-}" == "--install" ]]; then
   # /Applications, not ~/Applications: on macOS 27 the menu bar (with an organiser such as

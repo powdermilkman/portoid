@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.2 to build Portoid.app and publish it as a GitHub release.
+# Push a tag like v0.2 to build Portoid.app (unsigned) and publish it as a GitHub release.
 on:
   push:
     tags: ['v*']
@@ -15,22 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Import the signing certificate
-        env:
-          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
-          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-        run: |
-          KC="$RUNNER_TEMP/signing.keychain-db"
-          echo "$MAC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
-          security set-keychain-settings -lut 21600 "$KC"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
-          security import "$RUNNER_TEMP/cert.p12" -P "$MAC_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KC" >/dev/null
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/cert.p12"
-
       - name: Phone app signing key
         env:
           COMPANION_KEYSTORE_B64: ${{ secrets.COMPANION_KEYSTORE }}
@@ -40,7 +24,7 @@ jobs:
         run: |
           V="${GITHUB_REF_NAME#v}"
           [[ "$GITHUB_REF_TYPE" == tag ]] || V="0.0-dev"
-          PORTOID_VERSION="$V" COMPANION_KEYSTORE="$RUNNER_TEMP/companion.keystore" ./build.sh
+          SIGN_IDENTITY=- PORTOID_VERSION="$V" COMPANION_KEYSTORE="$RUNNER_TEMP/companion.keystore" ./build.sh
           ditto -c -k --keepParent build/Portoid.app "build/Portoid-$V.zip"
           echo "ZIP=build/Portoid-$V.zip" >> "$GITHUB_ENV"
 
@@ -57,8 +41,6 @@ jobs:
           name: Portoid
           path: ${{ env.ZIP }}
 
-      - name: Remove the keychain and key
+      - name: Remove the phone app key
         if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
-          rm -f "$RUNNER_TEMP/companion.keystore"
+        run: rm -f "$RUNNER_TEMP/companion.keystore"

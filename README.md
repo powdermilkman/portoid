@@ -23,9 +23,12 @@ on, the app's screen on the phone follows the window's size, so apps lay themsel
 ## Install
 
 Download `Portoid-<version>.zip` from [Releases](https://github.com/powdermilkman/portoid/releases),
-unzip it and move Portoid.app to /Applications. It isn't notarized, so the first time macOS
-won't open it: open it once, then go to System Settings → Privacy & Security and click
-**Open Anyway**. Portoid installs its phone app on the phone itself.
+unzip it and move Portoid.app to /Applications. Release builds are unsigned, so the first time
+macOS won't open it: open it once, then go to System Settings → Privacy & Security and click
+**Open Anyway**. Because they're unsigned, macOS treats each update as a new app and asks
+again for Bluetooth, Location and Notifications access, and the Finder sidebar and Share menu
+may not work; build it yourself with a (free) Apple developer certificate to avoid that.
+Portoid installs its phone app on the phone itself.
 
 To build it yourself instead: needs `brew install android-platform-tools` (and `scrcpy`, only for the optional scrcpy
 window engine), the Android command-line tools for building the phone-side parts, and a
@@ -43,10 +46,10 @@ Team ID; set `TEAM_ID` if it can't be read. To use your own bundle IDs, change
 `me.tinius.portoid` throughout.
 
 Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is
-pushed: `git tag v0.2 && git push origin v0.2`. It needs four repository secrets:
-`MAC_CERT_P12` (the signing identity as a base64 .p12), `MAC_CERT_PASSWORD`,
-`KEYCHAIN_PASSWORD` (anything) and `COMPANION_KEYSTORE` (the phone app's keystore, base64;
-`COMPANION_KEYSTORE=<path>` does the same for local builds). `PORTOID_VERSION` sets the version.
+pushed: `git tag v0.2 && git push origin v0.2`. They're unsigned (`SIGN_IDENTITY=-`). One
+repository secret is needed: `COMPANION_KEYSTORE`, the phone app's keystore as base64, so every
+release's phone app is signed with the same key (`COMPANION_KEYSTORE=<path>` does the same for
+local builds). `PORTOID_VERSION` sets the version.
 
 The app icon is drawn by `Support/make-icon.swift`; `FULLBLEED=1 swift Support/make-icon.swift Support/Portoid.icon/Assets/phone.png 1024 FG` makes the layer in `Support/Portoid.icon` (Icon Composer format: silver background in light mode, graphite in dark).
 
