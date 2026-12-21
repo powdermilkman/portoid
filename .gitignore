@@ -1,0 +1,5 @@
+.build/
+build/
+companion/build/
+vendor/
+.DS_Store

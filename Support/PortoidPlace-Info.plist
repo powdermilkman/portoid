@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Portoid's Finder helper (holds the Finder extension). No display name on purpose: Finder labels
+     the sidebar entry with this app's file name, which Portoid sets to the phone's name. -->
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>me.tinius.phonewindows.place</string>
+  <key>CFBundleExecutable</key><string>PortoidPlace</string>
+  <key>CFBundleName</key><string>PortoidPlace</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>Portoid</string>
+  <key>CFBundleIconName</key><string>Portoid</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleVersion</key><string>BUILD_NUMBER</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSBackgroundOnly</key><true/>
+</dict></plist>

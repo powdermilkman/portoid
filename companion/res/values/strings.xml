@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="typing_description">Lets Portoid on your Mac type emoji and accented letters into phone apps shown on the Mac. It only reads the text field you are typing in, and only when you type from the Mac. It also notices fingerprint prompts for apps shown on the Mac, so the Mac can answer them with Touch ID.</string>
+</resources>

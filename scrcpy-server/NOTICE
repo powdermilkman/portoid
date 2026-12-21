@@ -1,0 +1,14 @@
+This directory contains a modified copy of the server part of scrcpy
+(https://github.com/Genymobile/scrcpy), version 5.1.
+
+    Copyright (C) 2018 Genymobile
+    Copyright (C) Romain Vimont
+
+Licensed under the Apache License, Version 2.0 (see LICENSE in this directory).
+
+Portoid's changes include: paced replay of input with the Mac's event times
+(InputPacer), a top inset on virtual displays for the Mac title bar, playback
+audio capture at full level, camera capture that follows or levels with the
+phone's orientation, and closing a window's display when its app leaves it.
+The changes are in the files' history and are distributed under the same
+Apache License, Version 2.0.
