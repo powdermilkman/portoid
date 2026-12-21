@@ -1,9 +1,17 @@
-# Portoid
+<p align="center"><img src="docs/icon.png" width="128" alt="Portoid icon"></p>
+
+<h1 align="center">Portoid</h1>
 
 Android apps from your phone, each in its own Mac window. A menu bar app for macOS 14+,
 built and tested with a Pixel 10 Pro Fold (GrapheneOS, Android 17) on Wireless debugging.
 (Porthole + Android: a round window into your phone.) The project and bundle ID still use
 the first name, PhoneWindows.
+
+<p align="center">
+  <img src="docs/menu.png" width="380" alt="The menu bar menu: phone status, CPU, memory, storage and power, search, open windows">
+  <img src="docs/calculator.png" width="220" alt="The phone's Calculator in its own Mac window">
+  <img src="docs/clock.png" width="220" alt="The phone's Clock in its own Mac window">
+</p>
 
 Needs `brew install android-platform-tools` (and `scrcpy`, only for the optional scrcpy
 window engine), the Android command-line tools for building the phone-side parts, and a
