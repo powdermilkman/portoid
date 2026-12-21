@@ -16,12 +16,13 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # Phone-side icon helper: compiled to dex, pushed and run with app_process at runtime.
-SDK=/opt/homebrew/share/android-commandlinetools
-ANDROID_JAR=$(ls -d "$SDK"/platforms/android-*/android.jar | sort -V | tail -1)
+SDK=${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}
+BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+ANDROID_JAR=$(ls -d "$SDK"/platforms/android-*/android.jar | grep -vE "beta|ext" | sort -V | tail -1)
 HB=build/helper
 rm -rf "$HB" && mkdir -p "$HB/classes" "$HB/dex"
 javac -nowarn --release 17 -cp "$ANDROID_JAR" -d "$HB/classes" helper/src/me/tinius/portoid/*.java
-d8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$HB/dex" $(find "$HB/classes" -name '*.class')
+"$BT/d8" --release --min-api 26 --lib "$ANDROID_JAR" --output "$HB/dex" $(find "$HB/classes" -name '*.class')
 (cd "$HB/dex" && zip -q ../icon-helper.jar classes.dex)
 cp "$HB/icon-helper.jar" "$APP/Contents/Resources/icon-helper.jar"
 cp .build/release/Portoid "$APP/Contents/MacOS/Portoid"
@@ -87,7 +88,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   </dict></array>
   <key>NSUserActivityTypes</key>
   <array><string>com.apple.corespotlightitem</string></array>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleShortVersionString</key><string>APP_VERSION</string>
   <key>CFBundleVersion</key><string>BUILD_NUMBER</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
@@ -113,7 +114,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 # A new build number each build, so macOS refreshes what it caches about the app (its icon too).
-sed -i '' "s/BUILD_NUMBER/$(date +%Y%m%d%H%M)/" "$APP/Contents/Info.plist"
+sed -i '' "s/BUILD_NUMBER/$(date +%Y%m%d%H%M)/; s/APP_VERSION/${PORTOID_VERSION:-0.1}/" "$APP/Contents/Info.plist"
 # Sign with the developer certificate in the keychain: Developer ID Application if
 # present, else Apple Development. Override with SIGN_IDENTITY=<name or hash>.
 IDENTITY="${SIGN_IDENTITY:-}"

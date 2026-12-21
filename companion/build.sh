@@ -1,12 +1,12 @@
 #!/bin/bash
 # Builds companion.apk (no Gradle): javac → d8 → aapt2 link → zipalign → apksigner.
 # The signing key lives outside the repo: ~/Library/Application Support/Portoid/companion.keystore
-# (made on first build; updates must be signed with the same key).
+# (made on first build; updates must be signed with the same key), or COMPANION_KEYSTORE=<path>.
 set -euo pipefail
 cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
-ANDROID_JAR=$(ls -d "$SDK"/platforms/android-*/android.jar | sort -V | tail -1)
+ANDROID_JAR=$(ls -d "$SDK"/platforms/android-*/android.jar | grep -vE "beta|ext" | sort -V | tail -1)
 OUT=${1:-build/companion.apk}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -20,7 +20,7 @@ javac -nowarn --release 17 -cp "$ANDROID_JAR" -d "$W/classes" $(find src "$W/gen
 (cd "$W" && zip -q base.apk classes.dex)
 "$BT/zipalign" -f 4 "$W/base.apk" "$W/aligned.apk"
 
-KS="$HOME/Library/Application Support/Portoid/companion.keystore"
+KS="${COMPANION_KEYSTORE:-$HOME/Library/Application Support/Portoid/companion.keystore}"
 if [[ ! -f "$KS" ]]; then
   mkdir -p "$(dirname "$KS")"
   keytool -genkeypair -keystore "$KS" -storepass portoid -keypass portoid -alias companion \
