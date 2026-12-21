@@ -153,6 +153,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let k = CGFloat(opts.dpi) / 160
                 opts.displayWidth = max(200, Int((restored.width * k / 8).rounded() * 8))
                 opts.displayHeight = max(200, Int((restored.height * k / 8).rounded() * 8))
+                opts.displayHeight = Self.notSquare(opts.displayWidth, opts.displayHeight)
             } else {
                 // Fixed display: keep the saved width, fit the height to the phone's shape.
                 let h = restored.width * CGFloat(opts.displayHeight) / CGFloat(opts.displayWidth)
@@ -666,7 +667,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let s = self.window.phoneView.bounds.size
             let k = CGFloat(self.opts.dpi) / 160
             let w = UInt16(max(200, (s.width * k / 8).rounded() * 8))
-            let h = UInt16(max(200, (s.height * k / 8).rounded() * 8))
+            let h = UInt16(Self.notSquare(Int(w), Int(max(200, (s.height * k / 8).rounded() * 8))))
             // The display's new size, for what's measured in display pixels (the title-bar
             // cutout when picking the bar's colour, drop points).
             self.opts.displayWidth = Int(w)
@@ -676,6 +677,11 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         resizeWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
+
+    /// On an exactly square display Android lets older apps draw over the title-bar cutout
+    /// (it only keeps them out of it when the display is clearly portrait or landscape), so
+    /// a square window's display is made 8 px taller.
+    static func notSquare(_ w: Int, _ h: Int) -> Int { w == h ? h + 8 : h }
 
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         guard !opts.flex else { return frameSize }
