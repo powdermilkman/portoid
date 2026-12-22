@@ -2,6 +2,10 @@
 
 <h1 align="center">Portoid</h1>
 
+> **AI disclosure:** Portoid was written largely by an AI coding assistant, directed by me and
+> tested on my own phone and Mac. It controls your phone and can store its PIN, so look through
+> the code and judge for yourself before relying on it.
+
 Android apps from your phone, each in its own Mac window. A menu bar app for macOS 14+,
 built and tested with a Pixel 10 Pro Fold (GrapheneOS, Android 17) on Wireless debugging.
 
@@ -99,6 +103,11 @@ window for 8 s and closes it; `--self-test --launcher-test` renders the menu to
   types your PIN after Touch ID. The PIN is in the login Keychain. When an app in a window asks
   for a fingerprint, Portoid can pick "Use PIN" and type it after Touch ID; it types only into
   the system's own PIN screen, then turns the phone's screen back off if it was off.
+- **Windows without Wireless debugging:** Android turns debugging off while the phone runs its own
+  hotspot. App windows still open then, over an encrypted port that the helper on the phone opens
+  when asked over Bluetooth. Needs one earlier connection with debugging since the phone last
+  restarted. File drops, call audio, app shortcuts, recent photos and the phone screen and camera
+  windows still need debugging or USB.
 - **Walk-away lock** (off by default): locks the Mac when the phone goes out of Bluetooth range.
 
 ## How it's built
