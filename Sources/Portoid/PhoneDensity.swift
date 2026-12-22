@@ -10,12 +10,18 @@ enum PhoneDensity {
 
     /// Cached for a minute; looked up (≈0.1 s) when missing.
     static func value(_ serial: String) -> Int? {
+        if serial == "tunnel" { return last }   // no adb to ask (WindowTunnel): as last seen
         lock.lock(); let c = cache[serial]; lock.unlock()
         if let c, Date().timeIntervalSince(c.at) < 60 { return c.dpi }
         return lookup(serial)
     }
 
     /// Refreshes the cache off the main thread, so opening a window doesn't wait on adb.
+    private static var last: Int? {
+        let n = UserDefaults.standard.integer(forKey: "lastDensity")
+        return n > 0 ? n : nil
+    }
+
     static func refresh(_ serial: String) async {
         _ = await Task.detached { lookup(serial) }.value
     }
@@ -38,6 +44,7 @@ enum PhoneDensity {
         killer.cancel()
         guard let dpi = parse(text) else { return nil }
         lock.lock(); cache[serial] = (dpi, Date()); lock.unlock()
+        if last != dpi { UserDefaults.standard.set(dpi, forKey: "lastDensity") }
         return dpi
     }
 

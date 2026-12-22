@@ -50,7 +50,8 @@ final class BleLink {
     private static final String TAG = "PortoidLink";
     /** Commands the Mac may send over Bluetooth (the rest need adb). */
     private static final Set<String> ALLOWED = Set.of("ping", "actions", "reply", "action", "call", "media",
-            "ring", "ring-stop", "ringing", "clip", "link", "photo", "battery", "hotspot-on", "hotspot-off", "wifi-add");
+            "ring", "ring-stop", "ringing", "clip", "link", "photo", "battery", "hotspot-on", "hotspot-off", "wifi-add",
+            "tunnel-open");
 
     private static BluetoothServerSocket server;
     private static volatile Session session;
@@ -252,6 +253,11 @@ final class BleLink {
                     if ("battery".equals(cmd)) { sendBattery(); text = "ok"; }
                     else if ("hotspot-on".equals(cmd) || "hotspot-off".equals(cmd)) {
                         text = Hotspot.askHelper(app, cmd);
+                    } else if ("tunnel-open".equals(cmd)) {
+                        // An app window over the phone's Wi-Fi or hotspot, without Wireless debugging.
+                        String key = msg.optString("key");
+                        if (!key.matches("[A-Za-z0-9+/]{43}=")) throw new IllegalArgumentException("bad key");
+                        text = Hotspot.askHelper(app, "tunnel-open " + key);
                     } else if ("wifi-add".equals(cmd)) {
                         // A Wi-Fi network from the Mac (already encrypted by this link).
                         String sec = msg.optString("security");

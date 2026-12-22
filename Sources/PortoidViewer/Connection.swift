@@ -1,78 +1,11 @@
 import CryptoKit
 import Darwin
 import Foundation
-
-/// Blocking TCP socket to the adb forward on localhost. Reads happen on our own threads.
-final class TCPSocket {
-    private let fd: Int32
-    private var closed = false
-    private let lock = NSLock()
-
-    private init(fd: Int32) { self.fd = fd }
-
-    static func connect(port: UInt16) -> TCPSocket? {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return nil }
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = port.bigEndian
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-        let r = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        guard r == 0 else { Darwin.close(fd); return nil }
-        var one: Int32 = 1
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, socklen_t(MemoryLayout<Int32>.size))
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-        return TCPSocket(fd: fd)
-    }
-
-    func read(_ n: Int) -> Data? {
-        guard n > 0 else { return Data() }
-        var buf = Data(count: n)
-        var off = 0
-        while off < n {
-            let r = buf.withUnsafeMutableBytes { recv(fd, $0.baseAddress! + off, n - off, 0) }
-            if r <= 0 { return nil }
-            off += r
-        }
-        return buf
-    }
-
-    @discardableResult
-    func write(_ d: Data) -> Bool {
-        var off = 0
-        while off < d.count {
-            let r = d.withUnsafeBytes { send(fd, $0.baseAddress! + off, d.count - off, 0) }
-            if r <= 0 { return false }
-            off += r
-        }
-        return true
-    }
-
-    func close() {
-        lock.lock(); defer { lock.unlock() }
-        guard !closed else { return }
-        closed = true
-        shutdown(fd, SHUT_RDWR)
-        Darwin.close(fd)
-    }
-}
-
-extension Data {
-    func u16(_ at: Int) -> UInt16 { (UInt16(self[startIndex + at]) << 8) | UInt16(self[startIndex + at + 1]) }
-    func u32(_ at: Int) -> UInt32 { (0..<4).reduce(0) { ($0 << 8) | UInt32(self[startIndex + at + $1]) } }
-    func u64(_ at: Int) -> UInt64 { (0..<8).reduce(0) { ($0 << 8) | UInt64(self[startIndex + at + $1]) } }
-    mutating func put8(_ v: UInt8) { append(v) }
-    mutating func put16(_ v: UInt16) { append(contentsOf: [UInt8(v >> 8), UInt8(v & 0xff)]) }
-    mutating func put32(_ v: UInt32) { for s in stride(from: 24, through: 0, by: -8) { append(UInt8((v >> UInt32(s)) & 0xff)) } }
-    mutating func put64(_ v: UInt64) { for s in stride(from: 56, through: 0, by: -8) { append(UInt8((v >> UInt64(s)) & 0xff)) } }
-}
+import PortoidTunnel
 
 struct ViewerOptions {
+    var tunnel: Tunnel?     // reach the phone this way instead of adb
+    var canTunnel = false   // the launcher can hand out a tunnel (over stdin)
     var adb = ""
     var serial = ""
     var package = ""
@@ -129,6 +62,8 @@ final class ServerSession {
     var control: TCPSocket?
     var audio: TCPSocket?
     private var server: Process?
+    private var tunnelServer: Tunnel.Stream?
+    private var tunnelAwake: Tunnel.Stream?
     private var port: UInt16 = 0
     private let scid = String(format: "%08x", UInt32.random(in: 1..<0x7fff_ffff))
 
@@ -162,15 +97,47 @@ final class ServerSession {
 
     private func log(_ m: String) { FileHandle.standardError.write("[viewer] \(m)\n".data(using: .utf8)!) }
 
+    /// What the server prints: a few lines tell us about its display and the apps on it.
+    private func serverOutput(_ d: Data) {
+        FileHandle.standardError.write(d)
+        if let text = String(data: d, encoding: .utf8), text.contains("INFO: Display empty") {
+            DispatchQueue.main.async { [weak self] in self?.onDisplayEmpty?() }
+        }
+        // "Other app task: 7431 com.android.chrome": another app opened here in its own task.
+        if let text = String(data: d, encoding: .utf8) {
+            for line in text.split(separator: "\n") {
+                guard let r = line.range(of: "Other app task: ") else { continue }
+                let parts = line[r.upperBound...].split(separator: " ")
+                if parts.count == 2, let id = Int(parts[0]) {
+                    let pkg = String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    DispatchQueue.main.async { [weak self] in self?.onOtherAppTask?(id, pkg) }
+                }
+            }
+        }
+        // "New display: 1080x1920/160 (id=272)": keep that display awake.
+        if let text = String(data: d, encoding: .utf8), let r = text.range(of: "New display: "),
+           let idr = text[r.upperBound...].range(of: #"\(id=(\d+)\)"#, options: .regularExpression) {
+            let id = text[idr].filter(\.isNumber)
+            if let n = Int(id) { DispatchQueue.main.async { [weak self] in self?.keepAwake(display: n) } }
+        }
+    }
+
     /// Blocking; call off the main thread. Returns the device name.
     func start() throws -> String {
         let adb = opts.adb, s = opts.serial
         let t0 = Date()
         func ms() -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
 
-        let fwd = shell(adb, ["-s", s, "forward", "tcp:0", "localabstract:scrcpy_\(scid)"])
-        guard fwd.status == 0, let p = UInt16(fwd.out.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            throw Failure(description: "Couldn’t set up adb forward: \(fwd.out)")
+        let p: UInt16
+        if let tunnel = opts.tunnel {
+            try tunnel.findPhone()
+            p = try tunnel.forward(to: "scrcpy_\(scid)")
+        } else {
+            let fwd = shell(adb, ["-s", s, "forward", "tcp:0", "localabstract:scrcpy_\(scid)"])
+            guard fwd.status == 0, let n = UInt16(fwd.out.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                throw Failure(description: "Couldn’t set up adb forward: \(fwd.out)")
+            }
+            p = n
         }
         port = p
         log("forward tcp:\(p) -> scrcpy_\(scid) [timing] \(ms()) ms")
@@ -221,7 +188,25 @@ final class ServerSession {
         // as the push); if it dies at once because the file is missing, push it and start again.
         var pushed = false
         var first: TCPSocket?
-        while true {
+        if let tunnel = opts.tunnel {
+            let jar = (remoteJar as NSString).lastPathComponent
+            log("server (over the tunnel): \(args.joined(separator: " "))")
+            let out = try tunnel.open("server \(jar) \(opts.serverVersion) " + args.joined(separator: " "))
+            tunnelServer = out
+            var running = true   // read below without a lock: a stale value only costs one more try
+            Thread.detachNewThread { [weak self] in
+                while let d = out.read() { self?.serverOutput(d) }
+                running = false
+            }
+            for _ in 0..<100 where running {
+                if let sock = TCPSocket.connect(port: port) {
+                    if sock.read(1) != nil { first = sock; break }
+                    sock.close()
+                }
+                usleep(50_000)
+            }
+        }
+        while opts.tunnel == nil {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: adb)
             proc.arguments = ["-s", s, "shell", cmd]
@@ -232,27 +217,7 @@ final class ServerSession {
             logPipe.fileHandleForReading.readabilityHandler = { [weak self] h in
                 let d = h.availableData
                 if d.isEmpty { h.readabilityHandler = nil; return }
-                FileHandle.standardError.write(d)
-                if let text = String(data: d, encoding: .utf8), text.contains("INFO: Display empty") {
-                    DispatchQueue.main.async { self?.onDisplayEmpty?() }
-                }
-                // "Other app task: 7431 com.android.chrome": another app opened here in its own task.
-                if let text = String(data: d, encoding: .utf8) {
-                    for line in text.split(separator: "\n") {
-                        guard let r = line.range(of: "Other app task: ") else { continue }
-                        let parts = line[r.upperBound...].split(separator: " ")
-                        if parts.count == 2, let id = Int(parts[0]) {
-                            let pkg = String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            DispatchQueue.main.async { self?.onOtherAppTask?(id, pkg) }
-                        }
-                    }
-                }
-                // "New display: 1080x1920/160 (id=272)": keep that display awake.
-                if let text = String(data: d, encoding: .utf8), let r = text.range(of: "New display: "),
-                   let idr = text[r.upperBound...].range(of: #"\(id=(\d+)\)"#, options: .regularExpression) {
-                    let id = text[idr].filter(\.isNumber)
-                    if let n = Int(id) { DispatchQueue.main.async { self?.keepAwake(display: n) } }
-                }
+                self?.serverOutput(d)
             }
             log("server: \(cmd)")
             try proc.run()
@@ -303,6 +268,16 @@ final class ServerSession {
     private func keepAwake(display: Int) {
         displayId = display
         guard awake == nil else { return }
+        if let tunnel = opts.tunnel {
+            DispatchQueue.global().async { [weak self] in
+                do {
+                    let s = try tunnel.open("awake \(display)")
+                    DispatchQueue.main.async { self?.tunnelAwake = s }
+                    while let d = s.read() { FileHandle.standardError.write("[awake] ".data(using: .utf8)! + d) }
+                } catch { self?.log("awake helper failed: \(error)") }
+            }
+            return
+        }
         let jar = URL(fileURLWithPath: opts.serverJar).deletingLastPathComponent()
             .appendingPathComponent("icon-helper.jar").path
         let remote = "/data/local/tmp/portoid-helper.jar"
@@ -333,6 +308,7 @@ final class ServerSession {
 
     /// Re-acquire the lock, which wakes the display again if it slept anyway.
     func wakeDisplay() {
+        if let s = tunnelAwake { DispatchQueue.global().async { s.write(Data([0x0A])) }; return }
         try? awakeInput?.fileHandleForWriting.write(contentsOf: Data([0x0A]))
     }
 
@@ -346,6 +322,9 @@ final class ServerSession {
         control?.close()
         if let server, server.isRunning { server.terminate() }
         server = nil
+        tunnelAwake?.close(); tunnelAwake = nil
+        tunnelServer?.close(); tunnelServer = nil
+        if let tunnel = opts.tunnel { tunnel.stopForward(); port = 0 }
         if port != 0 {
             _ = shell(opts.adb, ["-s", opts.serial, "forward", "--remove", "tcp:\(port)"])
             port = 0

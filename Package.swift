@@ -5,8 +5,15 @@ let package = Package(
     name: "Portoid",
     platforms: [.macOS(.v14)],
     targets: [
+        // The encrypted connection to the phone's helper, used by the launcher and the windows.
+        .target(
+            name: "PortoidTunnel",
+            path: "Sources/PortoidTunnel",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .executableTarget(
             name: "Portoid",
+            dependencies: ["PortoidTunnel"],
             path: "Sources/Portoid",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
@@ -36,6 +43,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "PortoidViewer",
+            dependencies: ["PortoidTunnel"],
             path: "Sources/PortoidViewer",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

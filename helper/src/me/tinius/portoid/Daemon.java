@@ -28,11 +28,12 @@ import java.util.function.Supplier;
  *   app_process / me.tinius.portoid.Daemon <command>      run one command and print the answer
  * Commands: ping | hotspot-status | hotspot-on | hotspot-off
  *           wifi-add <base64 name> open|owe|wpa2|wpa3 [<base64 password>]   saves a Wi-Fi network
+ *           tunnel-open <base64 key>   an encrypted port for one app window (Tunnel.java; serve only)
  * Answers are one line: "ok ..." or "error ...".
  */
 public final class Daemon {
     static final String COMPANION = "me.tinius.portoid.companion";
-    static final int VERSION = 2;
+    static final int VERSION = 4;
     private static Context ctx;
 
     public static void main(String[] args) throws Exception {
@@ -137,6 +138,7 @@ public final class Daemon {
                 case "hotspot-on": return startHotspot();
                 case "hotspot-off": return stopHotspot();
                 default:
+                    if (cmd.startsWith("tunnel-open ")) return Tunnel.open(cmd.substring(12).trim());
                     if (cmd.startsWith("wifi-add ")) return addWifi(cmd.substring(9).trim().split(" "));
                     return "error unknown command";
             }

@@ -24,6 +24,8 @@ struct Transport: Equatable {
         return .usb
     }
     var ready: Bool { state == "device" }
+    /// Not adb at all: windows go through WindowTunnel.
+    @MainActor var isTunnel: Bool { serial == WindowTunnel.serial }
     /// Identifies the physical phone across its transports.
     var deviceKey: String { "\(model)/\(device)" }
     var displayName: String { name ?? model.replacingOccurrences(of: "_", with: " ") }

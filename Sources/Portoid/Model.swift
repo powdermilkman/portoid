@@ -228,6 +228,16 @@ final class AppCatalog: ObservableObject {
         if let i = pinned.firstIndex(of: app.package) { pinned.remove(at: i) } else { pinned.append(app.package) }
     }
 
+    /// The list saved from last time, for windows without adb.
+    func showCached(for t: Transport) {
+        guard loadedKey != t.deviceKey || apps.isEmpty,
+              let data = UserDefaults.standard.data(forKey: cacheKey(t)),
+              let cached = try? JSONDecoder().decode([AndroidApp].self, from: data) else { return }
+        loadedKey = t.deviceKey
+        apps = cached
+        IconStore.shared.use(t)
+    }
+
     /// Show the cached list for this phone, and fetch a fresh one if none is cached.
     func ensureLoaded(for t: Transport) async {
         if loadedKey != t.deviceKey {
@@ -341,6 +351,7 @@ final class Session: Identifiable, ObservableObject {
     let started = Date()
     let audio: Bool
     var log = ""
+    var input: FileHandle?  // the window's stdin: where to reach the phone without adb
     var displayId: Int?     // the phone's virtual display for this window (Swift viewer)
 
     init(app: AndroidApp, serial: String, process: Process, audio: Bool) {
@@ -354,6 +365,7 @@ final class Session: Identifiable, ObservableObject {
 @MainActor
 final class SessionManager: ObservableObject {
     @Published private(set) var sessions: [Session] = []
+    private var opening: Set<String> = []
     @Published var error: String?
 
     func session(for app: AndroidApp) -> Session? {
@@ -365,6 +377,7 @@ final class SessionManager: ObservableObject {
     /// apps on virtual displays, so the phone is left locked with its screen off.
     func openUnlocking(_ app: AndroidApp, on t: Transport, device: DeviceManager,
                        forceAudio: Bool = false, restart: Bool = false) async {
+        if t.isTunnel { open(app, on: t, forceAudio: forceAudio, restart: restart); return }
         // Mirroring the phone's own screen needs it on and past the lock screen, or the window is black.
         if SpecialWindow(package: app.package) == .phoneScreen, session(for: app) == nil || restart {
             if await PhoneUnlocker.isLocked(t) {
@@ -458,7 +471,7 @@ final class SessionManager: ObservableObject {
     /// app a window. Its task moves over, so it keeps the page it opened.
     private func handoff(task: Int, package: String, from s: Session) {
         if let other = sessions.first(where: { $0.app.package == package && $0.id != s.id }) {
-            if let d = other.displayId, let adb = Tools.adb {
+            if s.serial != WindowTunnel.serial, let d = other.displayId, let adb = Tools.adb {
                 Task { _ = await run(adb, ["-s", other.serial, "shell", "am", "display", "move-stack", "\(task)", "\(d)"], timeout: 10) }
             }
             focus(other)
@@ -468,8 +481,21 @@ final class SessionManager: ObservableObject {
         open(app, on: t, moveTask: task)
     }
 
-    func open(_ app: AndroidApp, on t: Transport, forceAudio: Bool = false, restart: Bool = false, moveTask: Int? = nil) {
+    func open(_ app: AndroidApp, on t: Transport, forceAudio: Bool = false, restart: Bool = false, moveTask: Int? = nil,
+              tunnel: String? = nil) {
         if !restart, let s = session(for: app) { focus(s); return }
+        if t.isTunnel, tunnel == nil {
+            guard opening.insert(app.package).inserted else { return }
+            Task {
+                defer { opening.remove(app.package) }
+                guard let line = await WindowTunnel.shared.request() else {
+                    error = "Couldn’t reach the phone to open \(app.name)."
+                    return
+                }
+                open(app, on: t, forceAudio: forceAudio, restart: restart, moveTask: moveTask, tunnel: line)
+            }
+            return
+        }
         if restart, let s = session(for: app) { close(s) }
         guard let scrcpy = Tools.scrcpy else {
             error = "scrcpy not found. Install it with: brew install scrcpy"
@@ -483,13 +509,13 @@ final class SessionManager: ObservableObject {
 
         let p = Process()
         // The Swift viewer, unless scrcpy is chosen in Settings.
-        let native = Prefs.d.string(forKey: Prefs.Key.engine) != "scrcpy"
+        let native = (t.isTunnel || Prefs.d.string(forKey: Prefs.Key.engine) != "scrcpy")
             && Bundle.main.url(forResource: "scrcpy-server", withExtension: nil) != nil
         // Run from the app's own wrapper bundle (its icon and name in the Dock and ⌘-Tab).
         if native, let exe = AppWrappers.executable(for: app, deviceKey: t.deviceKey, engine: .native) {
             p.executableURL = exe
             p.arguments = Self.viewerArguments(app: app, serial: t.serial, restart: restart) + (audio ? ["--audio"] : [])
-                + (moveTask.map { ["--move-task", "\($0)"] } ?? [])
+                + (moveTask.map { ["--move-task", "\($0)"] } ?? []) + [tunnel != nil ? "--tunnel" : "--can-tunnel"]
         } else {
             p.executableURL = AppWrappers.executable(for: app, deviceKey: t.deviceKey, engine: .scrcpy)
                 ?? URL(fileURLWithPath: scrcpy)
@@ -505,12 +531,18 @@ final class SessionManager: ObservableObject {
             break
         }
         p.environment = env
-        p.standardInput = FileHandle.nullDevice
+        // The window asks for a way to the phone without adb by logging "[tunnel] wanted"; the
+        // answer goes to its stdin (it holds a key, so not on the command line or in the log).
+        let input = Pipe()
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        p.standardInput = input
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
 
         let s = Session(app: app, serial: t.serial, process: p, audio: audio)
+        s.input = input.fileHandleForWriting
+        if let tunnel { try? s.input?.write(contentsOf: Data((tunnel + "\n").utf8)) }
         // Also kept on disk: ~/Library/Logs/Portoid/<package>.log (latest run).
         let logDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Portoid")
         try? FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
@@ -530,6 +562,12 @@ final class SessionManager: ObservableObject {
                 for line in text.split(separator: "\n") {
                     if s.displayId == nil, let r = line.range(of: #"New display: \S+ \(id=(\d+)\)"#, options: .regularExpression) {
                         s.displayId = Int(line[r].split(separator: "=").last?.filter(\.isNumber) ?? "")
+                    }
+                    if line.hasSuffix("[tunnel] wanted") {
+                        Task { @MainActor in
+                            let answer = await WindowTunnel.shared.request() ?? "none"
+                            try? s.input?.write(contentsOf: Data((answer + "\n").utf8))
+                        }
                     }
                     if let r = line.range(of: "[handoff] ") {
                         let parts = line[r.upperBound...].split(separator: " ")

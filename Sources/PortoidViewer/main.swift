@@ -1,5 +1,6 @@
 import AppKit
 import CoreVideo
+import PortoidTunnel
 
 /// PortoidViewer: one Android app in one native Mac window.
 /// Started by Portoid from inside the app's wrapper bundle, so the Dock shows the app.
@@ -69,6 +70,8 @@ func parseOptions() -> (ViewerOptions, snapshot: String?) {
             lock.unlock()
             io.stop()
             exit(0)
+        case "--tunnel": o.tunnel = readLine().flatMap(Tunnel.init); o.canTunnel = true   // address and key: not on the command line
+        case "--can-tunnel": o.canTunnel = true
         case "--server": o.serverJar = next()
         case "--server-version": o.serverVersion = next()
         case "--adb": o.adb = next()
@@ -187,6 +190,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.typer = typer
             pv.onUnicodeText = { [weak self] text in
                 guard let self, let typer = self.typer else { return false }
+                if self.opts.tunnel != nil { return false }   // needs adb; key input covers accented letters
                 guard UnicodeTyper.needsService(text) || typer.pending > 0 else { return false }
                 typer.type(text, display: self.opts.mode == .app ? (self.session.displayId ?? 0) : 0)
                 return true
@@ -219,7 +223,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.async { self.fail("\(error)") }
             return
         }
-        hardwareSerial = adbOutput(["-s", opts.serial, "get-serialno"])
+        if opts.tunnel == nil { hardwareSerial = adbOutput(["-s", opts.serial, "get-serialno"]) }
         startWatchdog()
         runSession(restart: opts.restart)
     }
@@ -232,7 +236,13 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let d = session.displayId { display = d; break }
             usleep(100_000)
         }
-        if let d = display {
+        if let d = display, let tunnel = opts.tunnel {
+            let s = try? tunnel.open("move-task \(task) \(d)")
+            let out = s?.read().map { String(decoding: $0, as: UTF8.self) }
+            s?.close()
+            log("moved task \(task) to display \(d): \(out ?? "no answer")")
+            if out == "done" { return }
+        } else if let d = display {
             let out = adbOutput(["-s", opts.serial, "shell", "am", "display", "move-stack", "\(task)", "\(d)"]) ?? ""
             log("moved task \(task) to display \(d)\(out.isEmpty ? "" : ": " + out)")
             if out.isEmpty || !out.lowercased().contains("exception") { return }
@@ -588,6 +598,10 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func sendFiles(_ urls: [URL], at: (x: Int32, y: Int32, w: UInt16, h: UInt16)? = nil) {
+        if opts.tunnel != nil {
+            window.showToast("Dropping files needs Wireless debugging or USB")
+            return
+        }
         let option = NSEvent.modifierFlags.contains(.option)
         window.showToast(urls.count == 1 ? "Sending \(urls[0].lastPathComponent)…" : "Sending \(urls.count) files…")
         DispatchQueue.global(qos: .userInitiated).async {
@@ -888,6 +902,12 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func tryReconnect() {
         if stopping { return }
+        if let t = opts.tunnel {
+            // Its port closes after a minute unused, and the address changes with the network.
+            if (try? t.findPhone()) == nil, let fresh = askForTunnel() { opts.tunnel = fresh }
+            startAgain()
+            return
+        }
         // Wireless debugging: nudge adb, and follow the phone if its port changed.
         if opts.serial.contains(":") { _ = adbOutput(["connect", opts.serial], timeout: 5) }
         let here = adbOutput(["-s", opts.serial, "get-state"], timeout: 4) == "device"
@@ -897,7 +917,22 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             log("phone moved from \(opts.serial) to \(moved)")
             opts.serial = moved
             typer?.retarget(moved)
+        } else if !here, reconnectAttempt >= 3, opts.mode == .app, let t = askForTunnel(), (try? t.findPhone()) != nil {
+            // Debugging is gone (e.g. the phone left Wi-Fi for its own hotspot): go on without it.
+            log("continuing without adb")
+            opts.tunnel = t
         }
+        startAgain()
+    }
+
+    /// A way to the phone without adb, from the launcher (see SessionManager.open); nil if there's none.
+    private func askForTunnel() -> Tunnel? {
+        guard opts.canTunnel else { return nil }
+        log("[tunnel] wanted")
+        return readLine().flatMap(Tunnel.init)
+    }
+
+    private func startAgain() {
         let s = ServerSession(opts)
         do {
             _ = try s.start()
@@ -955,7 +990,9 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func watch() {
         if stopping || reconnecting || frames == 0 { probeFailures = 0; return }
         guard Date().timeIntervalSince(lastFrameAt) > 6 else { probeFailures = 0; return }
-        if adbOutput(["-s", opts.serial, "shell", "echo", "ok"], timeout: 3) == "ok" {
+        let there = opts.tunnel.map { (try? $0.findPhone()) != nil }
+            ?? (adbOutput(["-s", opts.serial, "shell", "echo", "ok"], timeout: 3) == "ok")
+        if there {
             probeFailures = 0
             return
         }
@@ -1044,6 +1081,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         p.executableURL = URL(fileURLWithPath: opts.adb)
         p.arguments = args
         let pipe = Pipe()
+        p.standardInput = FileHandle.nullDevice   // ours carries the launcher's answers
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return nil }

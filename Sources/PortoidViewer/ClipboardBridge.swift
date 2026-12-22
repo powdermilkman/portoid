@@ -1,3 +1,4 @@
+import PortoidTunnel
 import AppKit
 
 /// `PortoidViewer --clipboard`: no window. A control-only scrcpy server session that

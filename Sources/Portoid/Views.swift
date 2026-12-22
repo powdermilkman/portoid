@@ -21,6 +21,7 @@ struct LauncherView: View {
     @State private var ringing = false
     @ObservedObject private var nowPlaying = NowPlaying.shared
     @ObservedObject private var hotspot = PhoneHotspot.shared
+    @ObservedObject private var tunnel = WindowTunnel.shared
     @State private var showPairing = false
     @ObservedObject private var recent = RecentFiles.shared
     @AppStorage(Prefs.Key.showRecent) private var showRecent = true
@@ -35,7 +36,7 @@ struct LauncherView: View {
     private var callsOn: Bool { Prefs.d.bool(forKey: Prefs.Key.callsOnMac) }
     /// Contacts matching the search, listed after the apps.
     private var contactHits: [Contacts.Entry] {
-        guard callsOn, !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        guard callsOn, device.current != nil, !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         return Array(contacts.search(query).prefix(4))
     }
     @FocusState private var searchFocused: Bool
@@ -116,7 +117,13 @@ struct LauncherView: View {
     }
 
     private func loadPhoneData() {
-        guard let t = device.current else { return }
+        guard let t = device.current else {
+            Task {
+                await tunnel.check()
+                if let t = tunnel.transport { catalog.showCached(for: t) }
+            }
+            return
+        }
         Task { await MenuData.refresh(t, catalog: catalog) }
     }
 
@@ -158,13 +165,13 @@ struct LauncherView: View {
                 case _ where device.current == nil && BluetoothLink.shared.connected:
                     Text(BluetoothLink.shared.phoneName ?? Prefs.lastPhoneName ?? "Phone").font(.headline)
                     HStack(spacing: 4) {
-                        Circle().fill(.blue).frame(width: 6, height: 6)
+                        Circle().fill(overTunnel ? .green : .blue).frame(width: 6, height: 6)
                         if let b = device.battery {
                             Image(systemName: b.symbol)
                             Text("\(b.level)%\(b.charging ? " charging" : "") ·")
                         }
-                        Text("Bluetooth")
-                            .help("Over Bluetooth: notifications and replies, incoming-call alerts with answer and decline, and media controls. Apps and call audio on the Mac need Wi-Fi or USB.")
+                        Text(!overTunnel ? "Bluetooth" : hotspot.macOnHotspot ? "Hotspot" : "Wi-Fi")
+                            .help(overTunnel ? "Wireless debugging is off, so apps open over Portoid’s own encrypted connection. File drops, call audio and recent photos need Wireless debugging or USB." : "Over Bluetooth: notifications and replies, incoming-call alerts with answer and decline, and media controls. Apps and call audio on the Mac need Wi-Fi or USB.")
                     }
                     .font(.caption).foregroundStyle(.secondary)
                 case .searching, .idle:
@@ -200,7 +207,7 @@ struct LauncherView: View {
                     .buttonStyle(.borderless)
                     .help("Reconnect and refresh the app list")
             }
-            if Prefs.d.bool(forKey: Prefs.Key.callsOnMac), !bluetoothOnly {
+            if Prefs.d.bool(forKey: Prefs.Key.callsOnMac), !bluetoothOnly, !overTunnel {
                 Button(action: openDialer) { Image(systemName: "phone") }
                     .buttonStyle(.borderless)
                     .help("Make a call")
@@ -276,7 +283,11 @@ struct LauncherView: View {
 
     /// Open windows, now playing, recent contacts and photos: above the apps, in the scroll.
     /// Only the Bluetooth link reaches the phone: no app list (windows need Wi-Fi or USB).
-    private var bluetoothOnly: Bool { device.current == nil && BluetoothLink.shared.connected }
+    private var bluetoothOnly: Bool { device.current == nil && BluetoothLink.shared.connected && !overTunnel }
+
+    /// No debugging, but the phone is on the same network (often its own hotspot): apps open
+    /// through WindowTunnel, from the list saved last time.
+    private var overTunnel: Bool { device.current == nil && tunnel.transport != nil && !catalog.apps.isEmpty }
 
     private var bluetoothPanel: some View {
         VStack(spacing: 0) {
@@ -295,7 +306,7 @@ struct LauncherView: View {
     @ViewBuilder private var strips: some View {
         VStack(spacing: 0) {
             if !sessions.sessions.isEmpty { openWindows }
-            if query.isEmpty, device.current != nil, nowPlaying.active {
+            if query.isEmpty, device.reachable, nowPlaying.active {
                 NowPlayingStrip()
                 Divider()
             }
@@ -330,7 +341,7 @@ struct LauncherView: View {
                         if query.isEmpty && i == 0 && pinnedCount > 0 { sectionTitle("Pinned") }
                         if query.isEmpty && i == pinnedCount && frequentCount > 0 { sectionTitle("Frequent") }
                         if query.isEmpty && i == pinnedCount + frequentCount { sectionTitle(showSystem ? "All apps" : "Apps") }
-                        let items = shortcuts.items(for: app.package)
+                        let items = overTunnel ? [] : shortcuts.items(for: app.package)
                         AppRow(app: app,
                                selected: i == selection,
                                pinned: catalog.isPinned(app),
@@ -508,7 +519,7 @@ struct LauncherView: View {
     }
 
         private func launch(_ app: AndroidApp, audio: Bool = false, restart: Bool = false) {
-        guard let t = device.current else {
+        guard let t = device.current ?? tunnel.transport else {
             sessions.error = "No phone connected."
             return
         }

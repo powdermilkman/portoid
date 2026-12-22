@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         termSource?.resume()
         Prefs.registerDefaults()
         sessions.resolveApp = { [weak self] pkg in
-            guard let self, let t = self.device.current else { return nil }
+            guard let self, let t = self.device.current ?? WindowTunnel.shared.transport else { return nil }
             let app = self.catalog.apps.first { $0.package == pkg } ?? AndroidApp(name: pkg, package: pkg, system: false)
             return (app, t)
         }
@@ -116,7 +116,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self else { return }
             self.device.objectWillChange.send()
             self.updateStatusItem()
+            WindowTunnel.shared.checkSoon()
         }
+        WindowTunnel.shared.onChange = { [weak self] in
+            guard let self else { return }
+            if self.device.current == nil, let t = WindowTunnel.shared.transport { self.catalog.showCached(for: t) }
+            self.device.objectWillChange.send()
+        }
+        WindowTunnel.shared.start()
         BluetoothLink.shared.update()
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -181,11 +188,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             await device.refresh()
             if let t = device.current {
                 Prefs.lastPhoneName = t.displayName
+                if Prefs.d.string(forKey: "lastDeviceKey") != t.deviceKey { Prefs.d.set(t.deviceKey, forKey: "lastDeviceKey") }
                 device.battery = await BatteryMonitor.read(t)
                 if let b = device.battery { BatteryMonitor.check(b, phone: t.displayName) }
             } else if let b = BluetoothLink.shared.battery {
                 device.battery = BatteryState(level: b.level, charging: b.charging)
                 if let s = device.battery { BatteryMonitor.check(s, phone: "Your phone") }
+                await WindowTunnel.shared.check()
             } else {
                 device.battery = nil
             }
@@ -208,12 +217,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func openFromOutside(_ target: String) {
         Task {
             let start = Date()
-            while device.current == nil, Date().timeIntervalSince(start) < 20 {
+            while device.current == nil, WindowTunnel.shared.transport == nil, Date().timeIntervalSince(start) < 20 {
                 await device.refresh()   // returns at once while the launch poll is connecting
                 if device.current == nil { try? await Task.sleep(for: .milliseconds(500)) }
             }
-            guard let t = device.current else { showLauncher(); return }
-            await catalog.ensureLoaded(for: t)
+            guard let t = device.current ?? WindowTunnel.shared.transport else { showLauncher(); return }
+            if t.isTunnel { catalog.showCached(for: t) } else { await catalog.ensureLoaded(for: t) }
             let app = catalog.apps.first { $0.package == target }
                 ?? catalog.apps.first { $0.name.caseInsensitiveCompare(target) == .orderedSame }
                 // Not listed (yet): only something shaped like an Android package name, since
