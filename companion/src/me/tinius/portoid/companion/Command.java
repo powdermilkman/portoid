@@ -49,7 +49,15 @@ public final class Command extends BroadcastReceiver {
         if ("ping".equals(cmd)) return Listener.instance != null ? "connected" : "not connected";
         if ("test-picture".equals(cmd)) { TestReply.postPicture(ctx); return "posted"; }
         if ("test".equals(cmd)) { TestReply.post(ctx, "Reply to this from the Mac"); return "posted"; }
-        if ("hotspot-ble".equals(cmd)) return Hotspot.enable(ctx.getApplicationContext(), intent.getStringExtra("secret64"));
+        if ("hotspot-ble".equals(cmd)) return Hotspot.enable(ctx.getApplicationContext(), "", intent.getStringExtra("secret64"));
+        // A computer with an id of its own, which keeps its key beside the others' (see Keys).
+        if ("hotspot-ble-add".equals(cmd) || "hotspot-ble-remove".equals(cmd)) {
+            String computer = intent.getStringExtra("computer");
+            if (!Keys.validId(computer)) throw new IllegalArgumentException("bad computer id");
+            return "hotspot-ble-add".equals(cmd)
+                    ? Hotspot.enable(ctx.getApplicationContext(), computer, intent.getStringExtra("secret64"))
+                    : Hotspot.disable(ctx.getApplicationContext(), computer);
+        }
         if ("helper-binder".equals(cmd)) { HelperLink.received(intent.getBundleExtra("link")); return "ok"; }
         if ("helper-ping".equals(cmd)) {
             final Context app = ctx.getApplicationContext();
@@ -59,7 +67,7 @@ public final class Command extends BroadcastReceiver {
             try { th.join(5000); } catch (InterruptedException ignored) { }
             return r[0];
         }
-        if ("hotspot-ble-off".equals(cmd)) return Hotspot.disable(ctx.getApplicationContext());
+        if ("hotspot-ble-off".equals(cmd)) return Hotspot.disable(ctx.getApplicationContext(), "");
         if ("clip".equals(cmd)) {
             String b64 = intent.getStringExtra("text64");
             return FromMac.clip(ctx, new String(Base64.decode(b64 == null ? "" : b64, Base64.DEFAULT), StandardCharsets.UTF_8));

@@ -19,7 +19,6 @@ import android.bluetooth.le.AdvertiseSettings;
 import android.bluetooth.le.BluetoothLeAdvertiser;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothProfile;
@@ -46,7 +45,6 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.UUID;
 
-import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
@@ -58,7 +56,7 @@ import javax.crypto.spec.SecretKeySpec;
  *                   "name \0 security \0 password": save a Wi-Fi network shared from the Mac.
  *                   key = HMAC-SHA256(secret, "portoid wifi v1"); the tag authenticates it.
  *   result  (read)  UTF-8 text of the last command's outcome ("pending", "ok ...", "error ...")
- * The secret is handed over adb when the Mac sets this up. Switching tethering needs the shell's
+ * Each computer has its own secret (see Keys), handed over adb when it sets this up. Switching tethering needs the shell's
  * permission, so commands go to Portoid's helper on the phone (started over adb; it lives until
  * the phone restarts) through its local socket.
  */
@@ -67,8 +65,9 @@ public final class Hotspot extends Service {
     static final UUID NONCE = UUID.fromString("7b3e0002-5f2a-4c6d-9b1e-706f72746f69");
     static final UUID COMMAND = UUID.fromString("7b3e0003-5f2a-4c6d-9b1e-706f72746f69");
     static final UUID RESULT = UUID.fromString("7b3e0004-5f2a-4c6d-9b1e-706f72746f69");
-    /** Walk-away lock: the Mac writes a 16-byte challenge, then reads
-     *  HMAC-SHA256(secret, "portoid presence v1" + challenge)[0..16]: proof it's this phone. */
+    /** Walk-away lock: the computer writes a 16-byte challenge, with its key's tag before it unless
+     *  it's the Mac app (see Keys), then reads HMAC-SHA256(secret, "portoid presence v1" + challenge)[0..16]:
+     *  proof it's this phone. */
     static final UUID PRESENCE = UUID.fromString("7b3e0005-5f2a-4c6d-9b1e-706f72746f69");
     /** The Bluetooth link's L2CAP PSM, 2 bytes big-endian (see BleLink). */
     static final UUID PSM = UUID.fromString("7b3e0006-5f2a-4c6d-9b1e-706f72746f69");
@@ -93,24 +92,24 @@ public final class Hotspot extends Service {
 
     // MARK: Setup (from the Mac, over adb)
 
-    static String enable(Context ctx, String secret64) {
+    /** computer: the computer's own id, or "" for the Mac app, which gives none (see Keys). */
+    static String enable(Context ctx, String computer, String secret64) {
         byte[] secret = Base64.decode(secret64 == null ? "" : secret64, Base64.DEFAULT);
         if (secret.length < 16) return "secret too short";
-        ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString("secret", Base64.encodeToString(secret, Base64.NO_WRAP)).commit();
+        Keys.put(ctx, computer, secret);
         ctx.startForegroundService(new Intent(ctx, Hotspot.class));
         return "enabled";
     }
 
-    static String disable(Context ctx) {
-        ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("secret").apply();
-        ctx.stopService(new Intent(ctx, Hotspot.class));
+    /** Forgets that computer's key; the service stops with the last one. */
+    static String disable(Context ctx, String computer) {
+        Keys.remove(ctx, computer);
+        BleLink.drop(computer);
+        if (!enabled(ctx)) ctx.stopService(new Intent(ctx, Hotspot.class));
         return "disabled";
     }
 
-    static boolean enabled(Context ctx) {
-        return ctx.getSharedPreferences(PREFS, MODE_PRIVATE).contains("secret");
-    }
+    static boolean enabled(Context ctx) { return !Keys.all(ctx).isEmpty(); }
 
     // MARK: Service
 
@@ -119,14 +118,14 @@ public final class Hotspot extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Connected to your Mac", NotificationManager.IMPORTANCE_MIN);
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "Connected to your computer", NotificationManager.IMPORTANCE_MIN);
         ch.setSound(null, null);
         ch.enableVibration(false);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle("Portoid is connected to your Mac")
+                .setContentTitle("Portoid is connected to your computer")
                 .setContentText("Running in the background")
                 .setOngoing(true)
                 .build();
@@ -161,19 +160,14 @@ public final class Hotspot extends Service {
         super.onDestroy();
     }
 
+    /** challenge: 16 bytes, after the key's tag if it's not the nameless key that's meant. */
     private byte[] presenceProof(byte[] challenge) {
         if (challenge == null) return new byte[0];
-        try {
-            String s = getSharedPreferences(PREFS, MODE_PRIVATE).getString("secret", null);
-            if (s == null) return new byte[0];
-            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
-            mac.init(new javax.crypto.spec.SecretKeySpec(Base64.decode(s, Base64.DEFAULT), "HmacSHA256"));
-            mac.update("portoid presence v1".getBytes(StandardCharsets.UTF_8));
-            mac.update(challenge);
-            return Arrays.copyOf(mac.doFinal(), 16);
-        } catch (Exception e) {
-            return new byte[0];
-        }
+        boolean tagged = challenge.length > 16;
+        Keys.Key k = Keys.find(this, tagged ? Arrays.copyOf(challenge, Keys.TAG) : null);
+        if (k == null) return new byte[0];
+        byte[] c = tagged ? Arrays.copyOfRange(challenge, Keys.TAG, challenge.length) : challenge;
+        return Arrays.copyOf(k.hmac("portoid presence v1", c), 16);
     }
 
     private void stopGatt() {
@@ -286,7 +280,8 @@ public final class Hotspot extends Service {
         public void onCharacteristicWriteRequest(BluetoothDevice d, int requestId, BluetoothGattCharacteristic c,
                                                  boolean prepared, boolean needResponse, int offset, byte[] value) {
             if (PRESENCE.equals(c.getUuid())) {
-                if (!prepared && offset == 0 && value != null && value.length == 16) challenges.put(d.getAddress(), value.clone());
+                if (!prepared && offset == 0 && value != null
+                        && (value.length == 16 || value.length == Keys.TAG + 16)) challenges.put(d.getAddress(), value.clone());
                 if (needResponse) {
                     try { gatt.sendResponse(d, requestId, BluetoothGatt.GATT_SUCCESS, 0, null); } catch (SecurityException ignored) { }
                 }
@@ -318,14 +313,18 @@ public final class Hotspot extends Service {
         }
     };
 
-    /** A Wi-Fi network from the Mac, decrypted and checked; the helper command that saves it, or null. */
+    /** A Wi-Fi network from a computer, decrypted and checked; the helper command that saves it, or null. */
     private String openWifi(byte[] value) {
+        for (Keys.Key k : Keys.all(this)) {
+            String cmd = openWifi(k, value);
+            if (cmd != null) return cmd;
+        }
+        return null;
+    }
+
+    private String openWifi(Keys.Key k, byte[] value) {
         try {
-            String s = getSharedPreferences(PREFS, MODE_PRIVATE).getString("secret", null);
-            if (s == null) return null;
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(Base64.decode(s, Base64.DEFAULT), "HmacSHA256"));
-            byte[] key = mac.doFinal("portoid wifi v1".getBytes(StandardCharsets.UTF_8));
+            byte[] key = k.hmac("portoid wifi v1");
             javax.crypto.Cipher gcm = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
             gcm.init(javax.crypto.Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
                      new javax.crypto.spec.GCMParameterSpec(128, Arrays.copyOfRange(value, 1, 13)));
@@ -342,19 +341,12 @@ public final class Hotspot extends Service {
         }
     }
 
+    /** Whether any computer's key signed this command. */
     private boolean verify(byte[] value) {
-        try {
-            String s = getSharedPreferences(PREFS, MODE_PRIVATE).getString("secret", null);
-            if (s == null) return false;
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(Base64.decode(s, Base64.DEFAULT), "HmacSHA256"));
-            mac.update(nonce);
-            mac.update(value, 0, 1);
-            byte[] want = mac.doFinal();
-            return MessageDigest.isEqual(want, Arrays.copyOfRange(value, 1, 33));
-        } catch (Exception e) {
-            return false;
-        }
+        byte[] signature = Arrays.copyOfRange(value, 1, 33);
+        for (Keys.Key k : Keys.all(this))
+            if (MessageDigest.isEqual(k.hmac(nonce, Arrays.copyOf(value, 1)), signature)) return true;
+        return false;
     }
 
     /** One command to Portoid's helper (shell user) on the phone, over localhost with its token. */

@@ -40,9 +40,20 @@ public final class Listener extends NotificationListenerService {
     /** A connected Mac, with its own writer thread: one that stops reading can't hold up the others. */
     private static final class Client {
         final LocalSocket socket; final OutputStream os;
+        /** Its id (see Keys), once it has said so: {"computer": id} on a line. The Mac app doesn't. */
+        volatile String computer = "";
         final java.util.concurrent.ThreadPoolExecutor writer = new java.util.concurrent.ThreadPoolExecutor(
                 1, 1, 0, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.LinkedBlockingQueue<>(500));
         Client(LocalSocket s) throws IOException { socket = s; os = s.getOutputStream(); }
+        void listen() {
+            try {   // not closed after: that would close the socket
+                String line = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        socket.getInputStream(), StandardCharsets.UTF_8)).readLine();
+                if (line == null) return;
+                String id = new JSONObject(line).optString("computer");
+                if (Keys.validId(id)) computer = id;
+            } catch (Exception ignored) { }
+        }
         void drop() {
             clients.remove(this);
             writer.shutdownNow();
@@ -137,7 +148,9 @@ public final class Listener extends NotificationListenerService {
     private static String str(CharSequence c) { return c == null ? null : c.toString(); }
 
     static void send(JSONObject o) {
-        BleLink.send(o, !clients.isEmpty());
+        java.util.Set<String> onWifi = new java.util.HashSet<>();
+        for (Client c : clients) onWifi.add(c.computer);
+        BleLink.send(o, onWifi);
         byte[] line = (o.toString() + "\n").getBytes(StandardCharsets.UTF_8);
         for (Client c : clients) {
             try {
@@ -164,6 +177,9 @@ public final class Listener extends NotificationListenerService {
                     c.os.write("{\"type\":\"hello\"}\n".getBytes(StandardCharsets.UTF_8));
                     c.os.flush();
                     clients.add(c);
+                    Thread t = new Thread(c::listen, "portoid-notify-client");
+                    t.setDaemon(true);
+                    t.start();
                     Calls.resend();
                     Media.resend();
                 }

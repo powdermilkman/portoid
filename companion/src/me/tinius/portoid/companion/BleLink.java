@@ -22,22 +22,22 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import javax.crypto.Cipher;
-import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Portoid's Bluetooth link: one long-lived, encrypted connection to the Mac over an LE L2CAP
+ * Portoid's Bluetooth link: a long-lived, encrypted connection to each computer over an LE L2CAP
  * channel, for when there's no Wi-Fi (or adb) between them. It carries the same JSON events the
  * Wi-Fi stream does (notifications, calls, media, plus battery), and commands from the Mac.
  *
  * The channel's PSM is read from the Bluetooth service's PSM characteristic. The channel itself
- * has no Bluetooth pairing; this protocol authenticates and encrypts it with the shared secret:
- *   Mac → phone   "PL1" + Mc (16 random bytes)
+ * has no Bluetooth pairing; this protocol authenticates and encrypts it with that computer's secret (see Keys):
+ *   Mac → phone   "PL1" + Mc (16 random bytes), or "PL2" + the key's 4-byte tag + Mc
  *   phone → Mac   Pc (16 random bytes) + HMAC(secret, "portoid link v1 phone" + Mc + Pc)[0..16]
  *   Mac → phone   HMAC(secret, "portoid link v1 mac" + Mc + Pc)[0..16]
  * Then frames both ways: 4-byte big-endian length, AES-256-GCM ciphertext + tag. Keys are
@@ -54,7 +54,8 @@ final class BleLink {
             "tunnel-open");
 
     private static BluetoothServerSocket server;
-    private static volatile Session session;
+    /** At most one per computer. */
+    private static final CopyOnWriteArrayList<Session> sessions = new CopyOnWriteArrayList<>();
     private static Context app;
     private static BroadcastReceiver batteryReceiver;
     private static int lastLevel = -1;
@@ -74,8 +75,6 @@ final class BleLink {
             while (true) {
                 BluetoothSocket s;
                 try { s = ss.accept(); } catch (IOException e) { break; }
-                Session old = session;
-                if (old != null) old.close();
                 Session n = new Session(s);
                 new Thread(n::run, "portoid-link").start();
             }
@@ -102,8 +101,7 @@ final class BleLink {
     static synchronized void stop() {
         try { if (server != null) server.close(); } catch (IOException ignored) { }
         server = null;
-        Session s = session;
-        if (s != null) s.close();
+        for (Session s : sessions) s.close();
         if (batteryReceiver != null) {
             try { app.unregisterReceiver(batteryReceiver); } catch (Exception ignored) { }
             batteryReceiver = null;
@@ -115,15 +113,16 @@ final class BleLink {
         return s == null ? 0 : s.getPsm();
     }
 
-    static boolean connected() { return session != null && session.ready; }
+    /** Ends that computer's link, if it has one. */
+    static void drop(String computer) {
+        for (Session s : sessions) if (s.key.computer.equals(computer)) s.close();
+    }
 
-    /** An event for the Mac (no-op without a Bluetooth link). One with a picture is left to the
-     *  Wi-Fi stream while the Mac has that too (it's faster, and the Mac keeps the first copy). */
-    static void send(JSONObject o, boolean wifiToo) {
-        Session s = session;
-        if (s == null || !s.ready) return;
-        if (wifiToo && o.has("picture")) return;
-        s.post(o);
+    /** An event for every computer with a Bluetooth link. One with a picture is left to the Wi-Fi
+     *  stream for the computers that have that too (it's faster, and they keep the first copy). */
+    static void send(JSONObject o, Set<String> onWifi) {
+        for (Session s : sessions)
+            if (!(o.has("picture") && onWifi.contains(s.key.computer))) s.post(o);
     }
 
     private static void sendBattery() {
@@ -132,22 +131,8 @@ final class BleLink {
             o.put("type", "battery");
             o.put("level", lastLevel);
             o.put("charging", lastCharging);
-            send(o, false);
+            send(o, Set.of());
         } catch (Exception ignored) { }
-    }
-
-    private static byte[] secret() {
-        String s = app.getSharedPreferences("hotspot", Context.MODE_PRIVATE).getString("secret", null);
-        return s == null ? null : android.util.Base64.decode(s, android.util.Base64.DEFAULT);
-    }
-
-    private static byte[] hmac(byte[] key, String label, byte[] a, byte[] b) throws Exception {
-        Mac m = Mac.getInstance("HmacSHA256");
-        m.init(new SecretKeySpec(key, "HmacSHA256"));
-        m.update(label.getBytes(StandardCharsets.UTF_8));
-        m.update(a);
-        m.update(b);
-        return m.doFinal();
     }
 
     private static final class Session {
@@ -156,7 +141,7 @@ final class BleLink {
         private OutputStream out;
         private SecretKeySpec sendKey, recvKey;
         private long sendCounter, recvCounter;
-        volatile boolean ready;
+        private Keys.Key key;
         private final ExecutorService writer = Executors.newSingleThreadExecutor();
 
         Session(BluetoothSocket s) { socket = s; }
@@ -166,16 +151,19 @@ final class BleLink {
                 in = socket.getInputStream();
                 out = socket.getOutputStream();
                 DataInputStream din = new DataInputStream(in);
-                byte[] secret = secret();
-                if (secret == null) { close(); return; }
                 // Handshake (10 seconds at most).
-                byte[] hello = new byte[19];
+                byte[] hello = new byte[3];
                 din.readFully(hello);
-                if (hello[0] != 'P' || hello[1] != 'L' || hello[2] != '1') { close(); return; }
-                byte[] mc = Arrays.copyOfRange(hello, 3, 19);
+                byte[] tag = null;
+                if (hello[0] != 'P' || hello[1] != 'L' || (hello[2] != '1' && hello[2] != '2')) { close(); return; }
+                if (hello[2] == '2') din.readFully(tag = new byte[Keys.TAG]);
+                key = Keys.find(app, tag);
+                if (key == null) { close(); return; }
+                byte[] mc = new byte[16];
+                din.readFully(mc);
                 byte[] pc = new byte[16];
                 new SecureRandom().nextBytes(pc);
-                byte[] proof = Arrays.copyOf(hmac(secret, "portoid link v1 phone", mc, pc), 16);
+                byte[] proof = Arrays.copyOf(key.hmac("portoid link v1 phone", mc, pc), 16);
                 byte[] reply = new byte[32];
                 System.arraycopy(pc, 0, reply, 0, 16);
                 System.arraycopy(proof, 0, reply, 16, 16);
@@ -183,15 +171,17 @@ final class BleLink {
                 out.flush();
                 byte[] macProof = new byte[16];
                 din.readFully(macProof);
-                byte[] want = Arrays.copyOf(hmac(secret, "portoid link v1 mac", mc, pc), 16);
+                byte[] want = Arrays.copyOf(key.hmac("portoid link v1 mac", mc, pc), 16);
                 if (!MessageDigest.isEqual(want, macProof)) { close(); return; }
-                recvKey = new SecretKeySpec(hmac(secret, "portoid link v1 m2p", mc, pc), "AES");
-                sendKey = new SecretKeySpec(hmac(secret, "portoid link v1 p2m", mc, pc), "AES");
-                session = this;
-                ready = true;
+                recvKey = new SecretKeySpec(key.hmac("portoid link v1 m2p", mc, pc), "AES");
+                sendKey = new SecretKeySpec(key.hmac("portoid link v1 p2m", mc, pc), "AES");
                 JSONObject hi = new JSONObject();
                 hi.put("type", "hello");
-                post(hi);
+                post(hi);   // before joining the list, so no event gets ahead of it
+                synchronized (sessions) {
+                    drop(key.computer);   // its earlier link, if the phone hasn't noticed that one end
+                    sessions.add(this);
+                }
                 sendBattery();
                 Calls.resend();
                 Media.resend();
@@ -289,8 +279,7 @@ final class BleLink {
         }
 
         void close() {
-            ready = false;
-            if (session == this) session = null;
+            sessions.remove(this);
             writer.shutdownNow();
             try { socket.close(); } catch (IOException ignored) { }
         }
