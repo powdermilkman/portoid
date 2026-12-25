@@ -3,3 +3,4 @@ build/
 companion/build/
 vendor/
 .DS_Store
+__pycache__/

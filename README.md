@@ -24,6 +24,8 @@ on, the app's screen on the phone follows the window's size, so apps lay themsel
   <img src="docs/calculator-wide.png" width="560" alt="The same Calculator in a wide window, switched to its landscape layout">
 </p>
 
+There's also a [Linux version](linux/README.md), made for GNOME on Wayland.
+
 ## Install
 
 Download `Portoid-<version>.zip` from [Releases](https://github.com/powdermilkman/portoid/releases),
