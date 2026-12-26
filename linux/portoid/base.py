@@ -52,6 +52,7 @@ DEFAULTS = {
     "forwardNotifications": True, "includeSilent": False, "copyCodes": False, "batteryAlerts": True,
     "shareClipboard": True, "showRecent": True, "phoneMediaKeys": True, "callsHere": True, "callAudioHere": True,
     "companion": True, "startAtLogin": False, "hotkey": False, "unlockOnRequest": True, "filesInSidebar": True, "appsInGrid": False,
+    "barBattery": True, "mounts": {},
     "bluetooth": False, "walkAwayLock": False, "walkAwayThreshold": -75, "walkAwayDelay": 8,
     "cameraFollow": "turn", "cameraRotation": {}, "windowSizes": {},
 }
@@ -89,6 +90,7 @@ class Prefs:
             fresh = self._read()
             fresh[k] = v
             tmp = self.path.with_name(f".settings.{os.getpid()}")
+            tmp.touch(0o600)   # it holds the address of the phone's mount (see dav.py)
             tmp.write_text(json.dumps(fresh, indent=1, sort_keys=True))
             os.replace(tmp, self.path)
             self.data = fresh

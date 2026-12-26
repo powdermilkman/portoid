@@ -1,5 +1,5 @@
 """The phone's storage in the Files sidebar: a small WebDAV server on this computer only, under an address
-nobody can guess, reading and writing the phone through adb's file protocol. GNOME mounts it (gio mount)."""
+nobody can guess (the same each time, so thumbnails and bookmarks last), reading and writing the phone through adb's file protocol. GNOME mounts it (gio mount)."""
 import re
 import secrets
 import socket
@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
 
 from .base import bg, log, prefs, quote, run, sh
+from .thumbs import Thumbs
 from .tunnel import close, read_exact
 
 ROOT = "/sdcard"
@@ -147,7 +148,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(404)
         rows = [("", me)]
         if st.S_ISDIR(me[0]) and self.headers.get("Depth", "1") != "0":
-            rows += [(n, (m, z, t)) for n, m, z, t in entries(serial, p)]
+            inside = entries(serial, p)
+            if self.server.thumbs:
+                self.server.thumbs.listed(p, inside)
+            rows += [(n, (m, z, t)) for n, m, z, t in inside]
         base = urlsplit(self.path).path.rstrip("/")
         out = ['<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">']
         for name, (mode, size, mt) in rows:
@@ -261,23 +265,35 @@ class Sidebar:
         def change():
             self.stop()
             if want:
-                self.start(want.serial, want.title)
+                self.start(want.serial, want.title, want.key)
         bg(change, done=lambda _r: setattr(self, "_busy", False))
 
-    def start(self, serial, title):
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    def start(self, serial, title, key):
+        port, token = prefs["mounts"].get(key) or (0, secrets.token_urlsafe(18))
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        except OSError:   # taken
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        prefs["mounts"] = {**prefs["mounts"], key: [srv.server_port, token]}
         srv.daemon_threads = True
-        srv.serial, srv.title, srv.token = serial, title, secrets.token_urlsafe(18)
+        srv.serial, srv.title, srv.token, srv.thumbs = serial, title, token, None
         # Files shows the host name, so it's the phone's; anything under .localhost is this computer.
         srv.host = (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "phone") + ".localhost"
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.server, self.uri = srv, f"dav://{srv.host}:{srv.server_port}/{srv.token}/"
         r = run(["gio", "mount", self.uri], timeout=20)
-        log("files", f"mounted: {r.ok} {r.err.strip().replace(srv.token, '…')}")
-        return r.ok
+        # Still mounted from a run that didn't get to unmount it: the address is the same, so it works again.
+        ok = r.ok or run(["gio", "info", self.uri], timeout=10).ok
+        log("files", f"mounted: {ok} {r.err.strip().replace(srv.token, '…')}")
+        if ok:
+            srv.thumbs = Thumbs(serial, self.uri, ROOT, entries)
+            threading.Thread(target=srv.thumbs.ahead, daemon=True).start()
+        return ok
 
     def stop(self):
         if self.server:
+            if self.server.thumbs:
+                self.server.thumbs.stop()
             run(["gio", "mount", "-u", self.uri], timeout=8)
             self.server.shutdown()
             self.server.server_close()
