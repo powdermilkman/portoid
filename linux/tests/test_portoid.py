@@ -12,7 +12,8 @@ import threading
 import unittest
 from pathlib import Path
 
-os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()   # never the real settings
+for _d in ("CONFIG", "STATE", "CACHE"):   # never the real settings and logs
+    os.environ[f"XDG_{_d}_HOME"] = tempfile.mkdtemp()
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: E402
@@ -67,6 +68,16 @@ second)
         for text, want in (("Your verification code is 482913", "482913"), ("G-482913 is your Google code", "482913"), ("Code: 123-456", "123456"),
                            ("Login at 10:30, $2500 due", None), ("See you in 2026", None), ("Login policy since 2026", None), ("Your PIN: 2024", "2024")):
             self.assertEqual(codes.find(text), want, text)
+
+    def test_codes_among_other_numbers(self):
+        for title, body, want in (
+                ("22395", "Your verification code is 482913", "482913"), ("(855) 555-0134", "482913 is your code", "482913"),
+                ("Verify your login", "739 201", "739201"), ("Bank", "Your code for card ending in 4821 is 739201", "739201"),
+                ("Bank", "739201 is your code for account 4821", "739201"), ("Bank", "Call 800-555-0134 if this was not you. Code: 739201", "739201"),
+                ("22395", "Use 5521 to sign in. Order 88321 is on its way", "5521"), ("22395", "Your order 88321 shipped", None),
+                ("Bank", "Your one-time passcode: 004512\nExpires 10:30 am", "004512"), ("Mom", "call me at 555-0134", None),
+                ("Bank", "Do not share this code: 482913. We will never call you. Ref 5512345", "482913")):
+            self.assertEqual(codes.find(body, title), want, body)
 
     def test_contacts(self):
         c = Contacts.parse("Row: 0 data2=2, data1=+1 555-010-0199, display_name=Smith, Ann\nRow: 1 data2=1, data1=5, display_name=NULL\n")
@@ -164,9 +175,9 @@ class Crypto(unittest.TestCase):
 
 class WalkAway(unittest.TestCase):
     def setUp(self):
-        self.now, self.locks = 1000.0, []
+        self.now, self.slept, self.locks = 1000.0, 0.0, []
         base.prefs.data = {"walkAwayThreshold": -75, "walkAwayDelay": 8}
-        self.w = ble.WalkAway(None, lock=lambda: self.locks.append(self.now), clock=lambda: self.now)
+        self.w = ble.WalkAway(None, lock=lambda: self.locks.append(self.now), clock=lambda: self.now, slept=lambda: self.slept)
 
     def run_for(self, secs, signal=None):
         for _ in range(secs):
@@ -182,9 +193,30 @@ class WalkAway(unittest.TestCase):
 
     def test_locks_when_it_goes_quiet(self):
         self.run_for(10, -50)
-        self.run_for(15)
+        self.run_for(40)
         self.assertEqual(self.locks, [])
         self.run_for(10)
+        self.assertEqual(len(self.locks), 1)
+
+    def test_fading_then_quiet_does_not_wait_longer(self):
+        self.run_for(10, -50)
+        self.run_for(7, -90)
+        self.run_for(15)
+        self.assertEqual(len(self.locks), 1)
+
+    def test_a_dropped_link_that_comes_back_does_not_lock(self):
+        self.run_for(10, -50)
+        self.run_for(35)
+        self.run_for(60, -50)
+        self.assertEqual(self.locks, [])
+
+    def test_waking_up_does_not_lock(self):
+        self.run_for(10, -50)
+        self.slept += 75
+        self.run_for(120)
+        self.assertEqual(self.locks, [])
+        self.run_for(10, -50)   # near again: ready again
+        self.run_for(20, -90)
         self.assertEqual(len(self.locks), 1)
 
     def test_never_before_it_was_near(self):

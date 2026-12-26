@@ -142,6 +142,10 @@ def rssi(address):
         return None
 
 
+class Unreachable(Closed):
+    """Heard, but it doesn't connect. When it does, that takes half a second; else the phone has changed its address."""
+
+
 class Bluez:
     """The few BlueZ calls needed, blocking (never on the main loop)."""
 
@@ -170,8 +174,7 @@ class Bluez:
         a = self.adapter()
         if on:
             self.call(a, "org.bluez.Adapter1", "SetDiscoveryFilter",
-                      GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "le"), "UUIDs": GLib.Variant("as", [SERVICE]),
-                                                "DuplicateData": GLib.Variant("b", True)},)))
+                      GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "le"), "DuplicateData": GLib.Variant("b", True)},)))
         self.call(a, "org.bluez.Adapter1", "StartDiscovery" if on else "StopDiscovery")
 
     def phones(self):
@@ -180,14 +183,21 @@ class Bluez:
         return sorted((x for x in d if "RSSI" in x[1] or x[1].get("Connected")), key=lambda x: -x[1].get("RSSI", -999))
 
     def find(self, rejected, seconds):
+        """Some controllers (Apple's) report most devices as a scan starts and then hardly any, so it's started afresh
+        every 2 seconds."""
         self.discover(True)
         try:
-            end = time.monotonic() + seconds
+            began = time.monotonic()
+            end = began + seconds
             while time.monotonic() < end:
+                if time.monotonic() - began > 2:
+                    self.discover(False)
+                    self.discover(True)
+                    began = time.monotonic()
                 for p, d in self.phones():
                     if p not in rejected:
                         return p, d
-                time.sleep(0.5)
+                time.sleep(0.2)
         finally:
             try:
                 self.discover(False)
@@ -197,7 +207,10 @@ class Bluez:
 
     def connect(self, path, secret):
         """Connects and makes sure it's our phone: it must answer a random challenge with the shared secret."""
-        self.call(path, "org.bluez.Device1", "Connect", timeout=30)
+        try:
+            self.call(path, "org.bluez.Device1", "Connect", timeout=6)
+        except Closed as e:
+            raise Unreachable(str(e)) from None
         for _ in range(100):
             if self.call(path, PROPS, "Get", GLib.Variant("(ss)", ("org.bluez.Device1", "ServicesResolved")))[0]:
                 break
@@ -274,29 +287,35 @@ class Link:
             threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
-        rejected, said = {}, ""
+        skip, said, since = {}, "", time.monotonic()   # skip: addresses not to try, and until when
         while self.wanted():
             key = secret_get("bluetooth")
             if not key:
                 break   # needs the phone connected over adb once
-            why, bz = "", None
+            why, bz, found, pause = "", None, None, 10
             try:
                 bz = Bluez()
-                found = bz.find({p for p, at in rejected.items() if time.monotonic() - at < 300}, 20)
+                found = bz.find({p for p, until in skip.items() if time.monotonic() < until}, 20)
                 if found:
                     self._session(bz, *found, base64.b64decode(key))
                 else:
                     why = "phone not found"
             except PermissionError as e:
-                rejected[found[0]], why = time.monotonic(), str(e)
+                skip[found[0]], why = time.monotonic() + 300, str(e)
+            except Unreachable as e:
+                skip[found[0]], why, pause = time.monotonic() + 30, f"not reachable: {e}", 0.5
             except (Closed, OSError) as e:
                 why = str(e)
+            if self.connected:
+                since, pause = time.monotonic(), 1
+            elif time.monotonic() - since < 120:   # just started, or just lost: it's probably near
+                pause = min(pause, 2)
             if why and why != said:
                 log("bluetooth", why)
             said = why
             self._down(bz)
             self._wake.clear()
-            self._wake.wait(10)
+            self._wake.wait(pause)
         self._running = False
 
     def _session(self, bz, path, dev, secret):
@@ -603,11 +622,13 @@ class TunnelBroker:
 
 class WalkAway:
     """Locks the screen when the phone's signal stays weak or goes quiet. Arms only once the phone has been near
-    since you unlocked, so working without the phone doesn't lock you out again and again."""
-    QUIET = 12
+    since you unlocked, or the computer woke, so working without the phone doesn't lock you out again and again.
+    Someone leaving fades first. A strong signal that just stops is more likely the link: it gets time to come back."""
+    QUIET, SUDDEN = 12, 25
 
-    def __init__(self, hub, lock=None, clock=time.monotonic):
-        self.hub, self.clock = hub, clock
+    def __init__(self, hub, lock=None, clock=time.monotonic, slept=lambda: time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()):
+        self.hub, self.clock, self.slept = hub, clock, slept
+        self._slept, self._extra = slept(), 0
         self.lock = lock or (lambda: run(["loginctl", "lock-session"]))
         self.samples, self.last, self.far, self.armed, self.locked = [], None, None, False, False
         self.state, self._timer = "Off", 0
@@ -653,7 +674,10 @@ class WalkAway:
         return v[len(v) // 2] if v else None
 
     def evaluate(self):
-        now = self.clock()
+        now, slept = self.clock(), self.slept()
+        if slept - self._slept > 2:   # the link doesn't outlive sleep, and that's not you leaving
+            self.samples, self.armed, self.far, self.last = [], False, None, None
+        self._slept = slept
         quiet = self.last is None or now - self.last > self.QUIET
         if quiet:
             self.samples = []
@@ -665,9 +689,10 @@ class WalkAway:
         elif not self.armed:
             self.state = "Phone not heard; locks once it’s been near" if quiet else "Phone too far; locks once it’s been near"
         else:
-            self.far = self.far if self.far is not None else now
+            if self.far is None:
+                self.far, self._extra = now, self.SUDDEN if quiet else 0
             self.state = "Phone not heard" if quiet else f"Phone moving away · {s} dBm"
-            if now - self.far >= prefs["walkAwayDelay"]:
+            if now - self.far >= prefs["walkAwayDelay"] + self._extra:
                 log("bluetooth", f"locking: {self.state}")
                 self.armed, self.far = False, None
                 self.lock()
