@@ -389,6 +389,11 @@ def m_scan_file(path):
     return struct.pack(">BI", 22, len(b)) + b
 
 
+def same_shape(fw, fh, w, h):
+    """Whether a fw×fh picture fills w×h without visible stretching (displays are sized in steps of 8 pixels)."""
+    return abs(fw * h / (fh * w) - 1) < 0.03
+
+
 def m_resize(w, h):
     return struct.pack(">BHH", 21, w, h)
 

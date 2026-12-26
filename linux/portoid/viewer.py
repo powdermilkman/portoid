@@ -63,6 +63,7 @@ class Viewer(Adw.Application):
         self.clip_seq, self.clip_seen = 1, None
         self._last_colour = self._last_black = 0.0
         self._protected_check, self.black, self.protected = 0.0, False, False
+        self._matched = False
         self._resize = self._toast = self._bar_css = self._unlock_hide = 0
         self._press = None
         self._pinch = None
@@ -206,6 +207,7 @@ class Viewer(Adw.Application):
         o = self.o
         if o.mode != "app" or not o.flex:
             return
+        self._fit()
         if self._resize:
             GLib.source_remove(self._resize)
 
@@ -219,6 +221,13 @@ class Viewer(Adw.Application):
                     self.send(S.m_resize(o.width, o.height))
             return False
         self._resize = GLib.timeout_add(250, apply)
+
+    def _fit(self):
+        """While the phone catches up with a resize, its picture keeps its shape; once it's within a few pixels, fill."""
+        fw, fh = self.frame
+        w, h = self.picture.get_width(), self.picture.get_height()
+        if self.o.flex and fw and w and h:
+            self.picture.set_content_fit(Gtk.ContentFit.FILL if S.same_shape(fw, fh, w, h) else Gtk.ContentFit.CONTAIN)
 
     def _active(self, *_):
         if self.window.is_active() and self.session and self.session.control:
@@ -244,7 +253,7 @@ class Viewer(Adw.Application):
         w, h = self.picture.get_width(), self.picture.get_height()
         if not fw or not w or not h:
             return None
-        if self.o.flex:
+        if self.picture.get_content_fit() == Gtk.ContentFit.FILL:
             px, py = x * fw / w, y * fh / h
         else:
             k = min(w / fw, h / fh)
@@ -543,6 +552,7 @@ class Viewer(Adw.Application):
 
     def _read_video(self, s):
         codec = read_exact(s.video, 4)
+        self._matched = False
         if codec:
             ready = threading.Event()
 
@@ -568,7 +578,14 @@ class Viewer(Adw.Application):
 
     def _new_size(self, w, h):
         old, self.frame = self.frame, (w, h)
-        if self.o.flex or not w or not h:
+        if self.o.flex:
+            self._fit()
+            if not self._matched:   # a resize while connecting had no one to go to
+                self._matched = True
+                if (w, h) != (self.o.width, self.o.height):
+                    self.send(S.m_resize(self.o.width, self.o.height))
+            return
+        if not w or not h:
             return
         # The phone turned or unfolded, or this is the first picture: fit the window to it.
         ow, oh = self.picture.get_width(), self.picture.get_height()

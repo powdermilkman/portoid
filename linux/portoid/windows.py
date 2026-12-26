@@ -98,17 +98,18 @@ class Windows:
              "--bitrate", rate, "--codec", prefs["codec"]]
         if app is SCREEN:
             a += ["--mode", "mirror"]
+            if size:
+                a += ["--max-size", size]
         elif app is CAMERA:
             a += ["--mode", "camera"]
-            size = min(size or 1920, 1920)
+            a += ["--max-size", min(size or 1920, 1920)]
         else:
             for on, flag in ((prefs["flexDisplay"], "--flex"), (prefs["keepAppOnClose"], "--keep"), (prefs["decorations"], "--decorations"),
                              (prefs["underTitlebar"] and app.package not in prefs["barAbove"], "--under-titlebar"),
                              (not prefs["imeLocal"], "--no-ime-local")):
                 if on:
                     a.append(flag)
-        if size:
-            a += ["--max-size", size]
+        # No --max-size for an app: its display is the window's size, and the phone would cut each side to the limit.
         if not prefs["smoothMotion"]:
             a.append("--no-smooth")
         return [str(x) for x in a]
