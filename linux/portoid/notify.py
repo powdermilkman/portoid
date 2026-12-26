@@ -284,7 +284,7 @@ class Notifications:
         title = n.conversationTitle or n.title or app
         who = (n.title or app) if n.conversationTitle else app
         lines = [n.body] if who == title else [f"{who}: {n.body}" if n.conversationTitle and n.title else n.body]
-        code = codes.find(" ".join(filter(None, (n.title, n.body))))
+        code = codes.find(n.body or "", n.title or "")
         if code and prefs["copyCodes"]:
             hub.clipboard.set(code, private=True)
             lines.append("Code copied")
