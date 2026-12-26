@@ -244,7 +244,8 @@ public final class Hotspot extends Service {
             advertiser = bm.getAdapter().getBluetoothLeAdvertiser();
             if (advertiser != null) {
                 advertiser.startAdvertising(new AdvertiseSettings.Builder()
-                                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
+                                // Every 250 ms: at LOW_POWER's 1 s, a computer can take half a minute to hear it.
+                                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
                                 .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
                                 .setConnectable(true).build(),
                         new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).build(),

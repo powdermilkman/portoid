@@ -8,7 +8,7 @@ import android.provider.Settings;
 /**
  * After the phone restarts: switch wireless debugging back on (allowed by the
  * WRITE_SECURE_SETTINGS permission Portoid grants over adb) so the Mac can reconnect by itself,
- * and bring back the Bluetooth hotspot service if it was set up. Android turns wireless debugging
+ * and bring back the Bluetooth hotspot service if it was set up (also after an update of this app). Android turns wireless debugging
  * off again while Wi-Fi isn't connected, so the hotspot service also re-enables it whenever Wi-Fi
  * connects.
  */
@@ -21,8 +21,9 @@ public final class Boot extends BroadcastReceiver {
             enableWirelessDebugging(ctx);
             return;
         }
-        if (!Intent.ACTION_BOOT_COMPLETED.equals(a)) return;
-        enableWirelessDebugging(ctx);
+        // An update of this app stops the Bluetooth service too.
+        if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
+        if (Intent.ACTION_BOOT_COMPLETED.equals(a)) enableWirelessDebugging(ctx);
         try {
             if (Hotspot.enabled(ctx)) ctx.startForegroundService(new Intent(ctx, Hotspot.class));
         } catch (Exception ignored) { }
