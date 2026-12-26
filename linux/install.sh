@@ -15,10 +15,28 @@ BIN=$HOME/.local/bin/portoid
 ENTRY=$DATA/applications/$ID.desktop
 ICONS=$DATA/icons/hicolor
 SCRIPT="$DATA/nautilus/scripts/Send to Phone"
+EXT=portoid@tinius.me
+EXTDIR=$DATA/gnome-shell/extensions/$EXT
+
+# Adds the top bar extension to GNOME's list of enabled ones, or takes it off. (gnome-extensions can't
+# enable one that GNOME hasn't seen yet, and it looks only at login.)
+extension() {
+    python3 - "$1" "$EXT" <<'PY'
+import sys
+from gi.repository import Gio
+source = Gio.SettingsSchemaSource.get_default()
+if source and source.lookup("org.gnome.shell", True):
+    s = Gio.Settings.new("org.gnome.shell")
+    names = [n for n in s.get_strv("enabled-extensions") if n != sys.argv[2]]
+    s.set_strv("enabled-extensions", names + [sys.argv[2]] * (sys.argv[1] == "on"))
+    s.sync()
+PY
+}
 
 if [ "${1:-}" = --remove ]; then
     [ -x "$BIN" ] && "$BIN" quit 2>/dev/null || true
-    rm -rf "$APP" "$PHONE"
+    [ -d "$EXTDIR" ] && extension off
+    rm -rf "$APP" "$PHONE" "$EXTDIR"
     rm -f "$BIN" "$ENTRY" "$DATA/applications/$ID".app.*.desktop "$SCRIPT" \
         "$ICONS/128x128/apps/$ID.png" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$ID.desktop"
     update-desktop-database -q "$DATA/applications" 2>/dev/null || true
@@ -120,4 +138,16 @@ EOF
 chmod +x "$SCRIPT"
 update-desktop-database -q "$DATA/applications" 2>/dev/null || true
 gtk-update-icon-cache -q "$ICONS" 2>/dev/null || true
+
+# The top bar's icon and menu, on GNOME. Turned on the first time only, so turning it off lasts.
+if command -v gnome-shell >/dev/null; then
+    first=; same=
+    [ -d "$EXTDIR" ] || first=1
+    diff -rq "extension/$EXT" "$EXTDIR" >/dev/null 2>&1 && same=1
+    mkdir -p "$(dirname "$EXTDIR")"
+    rm -rf "$EXTDIR"
+    cp -r "extension/$EXT" "$EXTDIR"
+    [ -z "$first" ] || extension on
+    [ -n "$same" ] || echo "Log out and back in for the icon and menu in the top bar."
+fi
 echo "Installed. Open Portoid from the app grid, or run: portoid"

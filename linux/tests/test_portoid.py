@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: E402
 
-from portoid import apps, base, ble, codes, dav, device, files, notify, session, tunnel, unlock  # noqa: E402
+from portoid import apps, base, ble, codes, dav, device, files, notify, session, thumbs, tunnel, unlock, windows  # noqa: E402
 from portoid.calls import Contacts, dialable, pretty  # noqa: E402
 
 
@@ -218,6 +218,48 @@ class Files(unittest.TestCase):
         self.assertEqual(self.path("http://x.localhost:1/tok/"), "/sdcard")
         for bad in ("/", "/nope/DCIM", "/tok/../data", "/tok/%2e%2e/data", "/tok/a/..%2f..", "/tok/a%00b"):
             self.assertIsNone(self.path(bad), bad)
+
+
+class Thumbnails(unittest.TestCase):
+    def test_what_gets_one_and_in_which_order(self):
+        f, d = 0o100660, 0o40770
+        rows = [("b.jpg", f, 9, 3), ("a.JPG", f, 9, 1), ("c.mp4", f, 9, 2), ("d.pdf", f, 9, 9), (".e.jpg", f, 9, 9), ("g.jpg", d, 9, 9), ("h.jpg", f, 0, 9)]
+        self.assertEqual([r[0] for r in thumbs.wanted(rows)], ["b.jpg", "a.JPG", "c.mp4"])
+
+    def test_where_a_copy_went(self):
+        self.assertEqual(thumbs.copied_to("/x/gvfs-metadata/home", "/Pictures/a.jpg"), str(Path.home()) + "/Pictures/a.jpg")
+        self.assertEqual(thumbs.copied_to("/x/gvfs-metadata/root", "/tmp/a.jpg"), "/tmp/a.jpg")
+        self.assertIsNone(thumbs.copied_to("/x/gvfs-metadata/dav:host=a", "/a.jpg"))
+
+
+class Resizing(unittest.TestCase):
+    def test_an_app_display_is_never_capped(self):
+        class App: package, name = "a.b", "A"
+        class T: serial = "x"
+        w = windows.Windows.__new__(windows.Windows)
+        self.assertNotIn("--max-size", w._arguments(App, T, 330))
+        self.assertIn("--max-size", w._arguments(windows.SCREEN, T, 330))
+        self.assertIn("--max-size", w._arguments(windows.CAMERA, T, 330))
+
+    def test_shape(self):
+        self.assertTrue(session.same_shape(1984, 1752, 962, 850))
+        self.assertFalse(session.same_shape(1600, 1600, 962, 850))
+
+
+class Finding(unittest.TestCase):
+    def test_a_dead_connection_is_dropped(self):
+        """After a sleep adb still lists the phone, by name or address, but nothing answers there."""
+        from unittest import mock
+        for serial, dropped in (("adb-X-y._adb-tls-connect._tcp", True), ("10.0.0.2:5555", True), ("USB123", False)):
+            calls = []
+
+            def adb(_s, *a, **_k):
+                calls.append(a)
+                return base.Result(0, f"List\n{serial} device model:M device:d\n" if a[0] == "devices" else "", "")
+            with mock.patch.object(device, "adb", adb), mock.patch.object(device, "sh", lambda *a, **k: base.Result(-2, "", "")), \
+                    mock.patch.object(base, "ADB", "adb"), self.assertRaises(device.Problem):
+                device.find()
+            self.assertEqual(("disconnect", serial) in calls, dropped, serial)
 
 
 class Pin(unittest.TestCase):

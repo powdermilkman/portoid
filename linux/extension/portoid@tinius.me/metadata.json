@@ -1,0 +1,7 @@
+{
+  "uuid": "portoid@tinius.me",
+  "name": "Portoid",
+  "description": "Your phone in the top bar: its battery, open windows and apps. Shown while Portoid runs.",
+  "url": "https://github.com/powdermilkman/portoid",
+  "shell-version": ["48", "49", "50", "51"]
+}

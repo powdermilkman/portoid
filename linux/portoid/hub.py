@@ -4,7 +4,7 @@ import time
 from gi.repository import GLib
 
 from . import ble, calls, clipboard, dav, desk, device, files, media, notify, unlock, windows
-from .apps import Catalog
+from .apps import CAMERA, SCREEN, Catalog
 from .base import bg, companion, log, prefs
 
 
@@ -184,6 +184,13 @@ class Hub:
             if r:
                 return r
         return self.link.command({"cmd": cmd, **fields})
+
+    def search(self, q):
+        """(apps, contacts) matching what's typed, best first."""
+        k = q.casefold()
+        apps = sorted((a for a in (*self.catalog.apps, SCREEN, CAMERA) if k in a.name.casefold()),
+                      key=lambda a: (not a.name.casefold().startswith(k), -self.catalog.score(a.package), a.name.casefold()))
+        return apps, self.calls.contacts.search(q)
 
     def ring(self):
         stop, self.ringing = self.ringing, not self.ringing

@@ -116,6 +116,7 @@ def dialog(hub):
     d.add(page("General", "preferences-system-symbolic",
                group("Launcher", switch("startAtLogin", "Start at login", "In the background, so notifications and calls arrive", set_autostart),
                      switch("hotkey", "Super+Alt+Space opens the launcher", then=hotkey), switch("showRecent", "Show recent phone files"),
+                     switch("barBattery", "Show the phone’s battery level in the top bar"),
                      switch("showSystemApps", "Show system apps"),
                      switch("appsInGrid", "Phone apps in the app grid and search", "They look like any other app there",
                             lambda _on: bg(hub.catalog.write_entries))),

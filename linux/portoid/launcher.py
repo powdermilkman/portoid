@@ -15,6 +15,7 @@ from .apps import CAMERA, ICONS, SCREEN, App  # noqa: E402
 from .base import APP_ID, bg, log, main, prefs  # noqa: E402
 from .calls import pretty  # noqa: E402
 from .hub import Hub  # noqa: E402
+from .menu import Menu  # noqa: E402
 
 CSS = """
 .tile { padding: 8px 4px; border-radius: 12px; }
@@ -52,7 +53,7 @@ class Launcher(Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.hub = self.window = None
         self._rebuild = 0
-        self._toast_later = None
+        self._toast_later, self._hot_said = None, ""
 
     # ---- Starting, and what the command line asks for
 
@@ -65,6 +66,7 @@ class Launcher(Adw.Application):
         Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(ICONS.parent))
         self.hub = Hub(self)
         self.hub.watch(self._changed)
+        self.menu = Menu(self.hub, self)
         for name, fn, keys in (("settings", self._settings, ["<Ctrl>comma"]), ("pair", self._pair, []), ("refresh", lambda: self.hub.refresh(True), ["<Ctrl>r"]),
                                ("wifi", self._share_wifi, []), ("ring", lambda: self.hub.ring(), []), ("quit", self._quit, ["<Ctrl>q"]),
                                ("dial", lambda: self.hub.calls.dialler("", self.show()), ["<Ctrl>d"]), ("close", lambda: self.window.close(), ["<Ctrl>w"]),
@@ -146,12 +148,12 @@ class Launcher(Adw.Application):
         self.hub.window_shown()
         return self.window
 
-    def say(self, text):
+    def say(self, text, key=None):
         """In the window if it's in front, else as a notification."""
         if self.window and self.window.is_active():
             self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text), timeout=6))
         else:
-            self.hub.desk.send("Portoid", text)
+            self.hub.desk.send("Portoid", text, key=key)
 
     def _build(self):
         w = self.window = Adw.ApplicationWindow(application=self, title="Portoid", default_width=420, default_height=720)
@@ -204,6 +206,10 @@ class Launcher(Adw.Application):
         return True
 
     def _changed(self, what):
+        if what == "hotspot":   # asked for from the menu, maybe, with no window to show it
+            if self.hub.hotspot.status and self.hub.hotspot.status != self._hot_said:
+                self.say(self.hub.hotspot.status, key="hotspot")
+            self._hot_said = self.hub.hotspot.status
         if not self.window:
             return
         if what in ("phone", "battery", "link", "hotspot"):
@@ -240,9 +246,6 @@ class Launcher(Adw.Application):
         for b, on in ((self.hot, h.hotspot.joined), (self.bell, h.ringing)):
             (b.add_css_class if on else b.remove_css_class)("accent")
         self.bell.set_tooltip_text("Stop ringing" if h.ringing else "Ring the phone (even on silent)")
-        if h.hotspot.status and h.hotspot.status != getattr(self, "_hot_said", ""):
-            self.say(h.hotspot.status)
-        self._hot_said = h.hotspot.status
         self.switcher.set_visible(len(h.phones) > 1)
         self.phones_menu.remove_all()
         for i, p in enumerate(h.phones):
@@ -392,10 +395,7 @@ class Launcher(Adw.Application):
         widget.add_controller(l)
 
     def _results(self, box, q):
-        k = q.casefold()
-        apps = sorted((a for a in (*self.hub.catalog.apps, SCREEN, CAMERA) if k in a.name.casefold()),
-                      key=lambda a: (not a.name.casefold().startswith(k), -self.hub.catalog.score(a.package), a.name.casefold()))
-        people = self.hub.calls.contacts.search(q)
+        apps, people = self.hub.search(q)
         if apps:
             self._first = lambda: self.hub.windows.open(apps[0])
             box.append(self._list(apps[:30]))
@@ -516,7 +516,7 @@ class Launcher(Adw.Application):
                 if why:
                     self.say(why)
                 self.hub.locked = why is not None
-                self._header()
+                self.hub.changed("battery")
             bg(unlock.unlock, t, done=done)
 
 
