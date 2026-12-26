@@ -83,7 +83,7 @@ def find():
     if not ADB:
         raise Problem("adb isn’t installed. Install android-tools, or run Portoid’s installer again.")
     all_ = parse_devices(adb("", "devices", "-l").out)
-    dead = [t for t in all_ if t.kind == 2 and t.state == "offline"]
+    dead = [t for t in all_ if t.kind and t.state == "offline"]
     refused = False
     if dead:
         for t in dead:
@@ -103,7 +103,7 @@ def find():
         if r.status == -2:   # adb can keep calling a dead Wi-Fi connection "device"; everything sent to it hangs
             log("connection", f"{t.serial} doesn't answer")
             silent = True
-            if t.kind == 2:
+            if t.kind:   # not USB; it comes back by itself once the phone answers
                 adb("", "disconnect", t.serial, timeout=5)
             continue
         n = r.out.strip()
