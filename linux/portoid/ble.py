@@ -152,12 +152,14 @@ class Bluez:
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
 
-    def call(self, path, iface, method, args=None, timeout=15):
+    def _ask(self, path, iface, method, args=None, timeout=15):
         try:
-            r = self.bus.call_sync(BLUEZ, path, iface, method, args, None, Gio.DBusCallFlags.NONE, timeout * 1000, None)
-            return r.unpack()
+            return self.bus.call_sync(BLUEZ, path, iface, method, args, None, Gio.DBusCallFlags.NONE, timeout * 1000, None)
         except GLib.Error as e:
             raise Closed(e.message.split(": ", 1)[-1]) from None
+
+    def call(self, *a, **k):
+        return self._ask(*a, **k).unpack()
 
     def objects(self):
         return self.call("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
@@ -170,8 +172,7 @@ class Bluez:
                 return p
         raise Closed("this computer has no Bluetooth")
 
-    def discover(self, on):
-        a = self.adapter()
+    def discover(self, a, on):
         if on:
             self.call(a, "org.bluez.Adapter1", "SetDiscoveryFilter",
                       GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "le"), "DuplicateData": GLib.Variant("b", True)},)))
@@ -179,20 +180,24 @@ class Bluez:
 
     def phones(self):
         """[(path, properties)] of what advertises Portoid's service, strongest first."""
-        d = [(p, i["org.bluez.Device1"]) for p, i in self.objects().items() if SERVICE in i.get("org.bluez.Device1", {}).get("UUIDs", [])]
+        r = self._ask("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+        if SERVICE.encode() not in r.get_data_as_bytes().get_data():   # unpacking everything in range is slow, and find() asks all the time
+            return []
+        d = [(p, i["org.bluez.Device1"]) for p, i in r.unpack()[0].items() if SERVICE in i.get("org.bluez.Device1", {}).get("UUIDs", [])]
         return sorted((x for x in d if "RSSI" in x[1] or x[1].get("Connected")), key=lambda x: -x[1].get("RSSI", -999))
 
     def find(self, rejected, seconds):
         """Some controllers (Apple's) report most devices as a scan starts and then hardly any, so it's started afresh
         every 2 seconds."""
-        self.discover(True)
+        a = self.adapter()
+        self.discover(a, True)
         try:
             began = time.monotonic()
             end = began + seconds
             while time.monotonic() < end:
                 if time.monotonic() - began > 2:
-                    self.discover(False)
-                    self.discover(True)
+                    self.discover(a, False)
+                    self.discover(a, True)
                     began = time.monotonic()
                 for p, d in self.phones():
                     if p not in rejected:
@@ -200,7 +205,7 @@ class Bluez:
                 time.sleep(0.2)
         finally:
             try:
-                self.discover(False)
+                self.discover(a, False)
             except Closed:
                 pass
         return None
