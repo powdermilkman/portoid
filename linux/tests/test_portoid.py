@@ -173,6 +173,40 @@ class Crypto(unittest.TestCase):
         self.assertEqual(AESGCM(k).decrypt(r[1:13], r[13:], b"W" + n), "Café\0wpa2\0secret!".encode())
 
 
+class BluetoothKey(unittest.TestCase):
+    def test_sent_once_and_never_on_a_command_line(self):
+        from unittest import mock
+        kept, lines, inputs, running = {}, [], [], [True]
+
+        def adb(serial, *args, input=None, **kw):
+            lines.append(" ".join(args))
+            if input:
+                inputs.append(input)
+                return base.Result(0, 'Broadcast completed: result=1, data="ZW5hYmxlZA=="', "")
+            return base.Result(0, "ServiceRecord{1}" if running[0] and "dumpsys" in args[-1] else "", "")
+
+        def keep(account, value, label):
+            kept[account] = value
+            return True
+        link = ble.Link(mock.MagicMock())
+        with mock.patch.object(base, "adb", adb), mock.patch.object(ble, "main"), mock.patch.object(ble, "secret_get", kept.get), \
+                mock.patch.object(ble, "secret_set", keep), mock.patch.object(ble, "secret_clear", lambda a: kept.pop(a, None)):
+            base.prefs["bluetoothPhones"] = []
+            link._setup("s", "phone")
+            self.assertEqual(len(inputs), 1)
+            self.assertIn(kept["bluetooth"], inputs[0])
+            link._setup("s", "phone")
+            self.assertEqual(len(inputs), 1)   # it has the key
+            running[0] = False
+            link._setup("s", "phone")
+            self.assertEqual(len(inputs), 2)   # the phone app was set up afresh
+            link._setup("s", "another")
+            self.assertEqual(len(inputs), 3)
+            self.assertNotIn(kept["bluetooth"], "".join(lines))
+            link._forget("s", "phone")
+            self.assertEqual((kept, base.prefs["bluetoothPhones"]), ({}, []))
+
+
 class WalkAway(unittest.TestCase):
     def setUp(self):
         self.now, self.slept, self.locks = 1000.0, 0.0, []

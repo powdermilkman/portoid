@@ -53,6 +53,7 @@ DEFAULTS = {
     "shareClipboard": True, "showRecent": True, "phoneMediaKeys": True, "callsHere": True, "callAudioHere": True,
     "companion": True, "startAtLogin": False, "hotkey": False, "unlockOnRequest": True, "filesInSidebar": True, "appsInGrid": False,
     "barBattery": True, "mounts": {},
+    "bluetoothPhones": [],   # phones that have this computer's key
     "bluetooth": False, "walkAwayLock": False, "walkAwayThreshold": -75, "walkAwayDelay": 8,
     "cameraFollow": "turn", "cameraRotation": {}, "windowSizes": {},
 }
@@ -172,10 +173,11 @@ def quote(s):
 
 
 def companion(serial, extras, timeout=15):
-    """A command to the phone app over adb: (ok, text), or None if it didn't answer."""
+    """A command to the phone app over adb: (ok, text), or None if it didn't answer. It goes to the shell's stdin:
+    adbd writes command lines to the phone's log, and these hold keys, copied text and replies."""
     import base64
     words = ["am", "broadcast", "-n", f"{COMPANION}/.Command", *extras]
-    r = sh(serial, " ".join(quote(str(w)) for w in words), timeout=timeout)
+    r = sh(serial, 'eval "$(cat)"', timeout=timeout, input=" ".join(quote(str(w)) for w in words))
     line = next((l for l in reversed(r.out.splitlines()) if "Broadcast completed" in l), None)
     if line is None:
         return None

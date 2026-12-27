@@ -244,6 +244,7 @@ class Link:
         self.path = self.address = None
         self._channel, self._pending, self._next, self._running = None, {}, 1, False
         self._wake, self._told = threading.Event(), False
+        self._keys = threading.Lock()   # one setup at a time, or two could each make a key
 
     def wanted(self):
         return prefs["bluetooth"] or prefs["walkAwayLock"]
@@ -251,28 +252,38 @@ class Link:
     def phone_ready(self, t):
         """The phone app answers over adb: give it this computer's key and make sure Portoid's helper runs there,
         or take the key back once Bluetooth is off here."""
-        bg(self._setup if self.wanted() else self._forget, t.serial)
+        def work():
+            with self._keys:
+                (self._setup if self.wanted() else self._forget)(t.serial, t.key)
+        bg(work)
 
-    def _forget(self, s):
+    def _forget(self, s, phone):
         if secret_get("bluetooth"):
             r = companion(s, ["--es", "cmd", "hotspot-ble-remove", "--es", "computer", computer_id()])
             if r and r[0]:
                 secret_clear("bluetooth")
+                prefs["bluetoothPhones"] = []
                 log("bluetooth", "key removed from the phone")
 
-    def _setup(self, s):
+    def _setup(self, s, phone):
         key = secret_get("bluetooth")
         new = not key
         if new:
             key = base64.b64encode(os.urandom(32)).decode()
             if not secret_set("bluetooth", key, "Bluetooth key"):
                 return log("bluetooth", "no keyring to keep the key in")
+            prefs["bluetoothPhones"] = []
         sh(s, "; ".join(f"pm grant {COMPANION} android.permission.{p}" for p in ("BLUETOOTH_ADVERTISE", "BLUETOOTH_CONNECT", "WRITE_SECURE_SETTINGS")))
         self.hub.hotspot.start_helper(s)
         self.hub.hotspot.learn(s)
+        # Only when it's needed: Android keeps the last commands to apps, key and all, in what `dumpsys` and bug reports show.
+        if phone in prefs["bluetoothPhones"] and "ServiceRecord" in sh(s, f"dumpsys activity services {COMPANION}/.Hotspot").out:
+            return main(self.update)
         r = companion(s, ["--es", "cmd", "hotspot-ble-add", "--es", "computer", computer_id(), "--es", "secret64", key])
         log("bluetooth", f"listener on the phone: {r[1] if r else 'no answer'}")
-        if r and not r[0]:
+        if r and r[0]:
+            prefs["bluetoothPhones"] = [*(p for p in prefs["bluetoothPhones"] if p != phone), phone]
+        elif r:
             if new:
                 secret_clear("bluetooth")
             if not self._told:
@@ -301,6 +312,7 @@ class Link:
                 else:
                     why = "phone not found"
             except PermissionError as e:
+                prefs["bluetoothPhones"] = []   # perhaps ours, set up afresh: it gets the key again over adb
                 skip[found[0]], why = time.monotonic() + 300, str(e)
             except Unreachable as e:
                 skip[found[0]], why, pause = time.monotonic() + 30, f"not reachable: {e}", 0.5
